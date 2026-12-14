@@ -276,7 +276,7 @@ El `.SRT` se busca solo junto al video, con el mismo nombre. Se pueden pasar `--
 
 ### Recuadros por edificación en el video
 
-Devuelve el mismo video del dron con un recuadro de color sobre cada edificación, como se vería en vivo. Claude mira un cuadro clave al empezar cada escena y después uno cada 3 segundos, y marca cada edificación con su nivel y una etiqueta corta ("colapso total", "techo hundido"). Entre un cuadro clave y otro, OpenCV sigue el movimiento de la cámara y los recuadros se mueven con la imagen.
+Devuelve el mismo video del dron con un recuadro de color sobre cada edificación, como se vería en vivo. Claude mira un cuadro clave al empezar cada escena y después uno cada 3 segundos. En cada edificación primero anota lo que ve, de una lista fija de hallazgos (caída de techo, grietas, fisuras, resquebrajamiento, concreto, fachada o acabados desprendidos, ventanas rotas, tejas caídas, escombros, entre otros; ver `app/drone/findings.py`), y después le da el nivel del semáforo. Al lado de cada recuadro se dibuja un cuadro de texto con el nivel y esos hallazgos. Entre un cuadro clave y otro, OpenCV sigue el movimiento de la cámara y los recuadros se mueven con la imagen.
 
 ```powershell
 # Probar con una foto (≈ USD 0,02): deja foto_cajas.jpg al lado
@@ -289,6 +289,9 @@ Devuelve el mismo video del dron con un recuadro de color sobre cada edificació
 - **Costo:** cerca de 2 centavos de dólar por cuadro clave, con un tope de 30 por video (`--max-cuadros`). Los recuadros quedan en `cajas.json`: volver a dibujar el mismo video es gratis (`--de-nuevo` le pregunta otra vez a Claude).
 - **No es en vivo:** el video se procesa después del vuelo. En la expo se proyecta el resultado, que no depende del internet del lugar.
 - **Es aproximado:** los recuadros y los niveles son una estimación para priorizar, igual que el semáforo.
+- **El color no contradice el texto:** un hallazgo grave obliga a un nivel mínimo, con los criterios del semáforo de WhatsApp (por ejemplo, "caída de techo" siempre queda en ROJO y "grietas", al menos en AMARILLO).
+- **Si el texto no cabe**, se acorta: primero el hallazgo más grave y "+N más", luego una sola línea, luego solo el nivel.
+- **Análisis de antes de los hallazgos:** un `cajas.json` viejo se sigue dibujando gratis, sin hallazgos. Para pedirlos, `--de-nuevo`.
 
 ## Pruebas y migraciones
 
