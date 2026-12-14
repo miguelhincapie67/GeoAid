@@ -83,17 +83,85 @@ def test_la_imagen_para_claude_lleva_cuadricula(tmp_path):
     assert sent.convert("L").getpixel((round(sent.width / 2), round(sent.height * 0.75))) > 20  # la línea del 500
 
 
-def test_las_etiquetas_no_se_pisan():
+def _hud_rect(width=1920):
+    return boxes._hud(ImageDraw.Draw(Image.new("RGBA", (width, 1080))), width, [], boxes._font(27), width / 1920, None)
+
+
+def test_los_textos_no_se_pisan():
     image = Image.new("RGB", (1920, 1080), "white")
-    same = [Box(0.3, 0.4, 0.5, 0.6, level, 0.9, "colapso total") for level in ("ROJO", "AMARILLO", "VERDE")]
-    taken = [boxes._hud(ImageDraw.Draw(Image.new("RGBA", (1920, 1080))), 1920, [], boxes._font(27), 1.0, None)]
+    found = ("colapso_parcial", "escombros")
+    same = [Box(0.3, 0.4, 0.5, 0.6, level, 0.9, "colapso total", found) for level in ("ROJO", "AMARILLO", "VERDE")]
+    fonts = boxes._Fonts.for_width(1920)
+    taken = [_hud_rect()]
     draw = ImageDraw.Draw(Image.new("RGBA", (1920, 1080)))
     for box in same:
-        boxes._label(draw, box_corners(box, 1920, 1080), box, boxes._font(30), 1.0, (1920, 1080), taken)
+        boxes._tag(draw, box_corners(box, 1920, 1080), box, fonts, (1920, 1080), taken)
     labels = taken[1:]
     assert len(labels) == 3
     assert not any(boxes._overlaps(a, b) for i, a in enumerate(labels) for b in labels[i + 1 :])
     assert draw_overlay(image, [(box_corners(b, 1920, 1080), b) for b in same]).size == (1920, 1080)
+
+
+def _place(box, memory=None, width=1920, height=1080):
+    taken = [_hud_rect(width)]
+    draw = ImageDraw.Draw(Image.new("RGBA", (width, height)))
+    boxes._tag(draw, box_corners(box, width, height), box, boxes._Fonts.for_width(width), (width, height), taken, memory)
+    return taken[1] if len(taken) > 1 else None
+
+
+def test_los_hallazgos_van_al_lado_del_recuadro():
+    box = Box(0.3, 0.4, 0.45, 0.6, "AMARILLO", 0.8, "techo", ("tejas_caidas", "grietas", "fachada_desprendida"))
+    memory = {}
+    x0, y0, _, y1 = _place(box, memory)
+    assert x0 > 0.45 * 1920 and y0 == pytest.approx(0.4 * 1080)  # a la derecha, alineado arriba
+    assert y1 - y0 > 100  # encabezado y tres líneas
+    assert memory == {box: "derecha"}
+
+
+def test_cerca_del_borde_derecho_van_a_la_izquierda():
+    box = Box(0.8, 0.4, 0.98, 0.6, "ROJO", 0.9, "techo", ("caida_de_techo", "escombros"))
+    _, _, x1, _ = _place(box)
+    assert x1 < 0.8 * 1920
+
+
+def test_el_lado_se_recuerda_entre_cuadros():
+    box = Box(0.4, 0.4, 0.55, 0.6, "ROJO", 0.9, "techo", ("caida_de_techo",))
+    memory = {box: "izquierda"}
+    _, _, x1, _ = _place(box, memory)
+    assert x1 < 0.4 * 1920 and memory[box] == "izquierda"
+
+
+def test_si_no_cabe_se_acorta():
+    four = ("colapso_parcial", "varillas_expuestas", "escombros", "tejas_caidas")
+    assert boxes._variants(Box(0, 0, 1, 1, "ROJO", 0.9, "x", four)) == [
+        ("ROJO", ["colapso parcial", "varillas expuestas", "escombros alrededor", "tejas caídas"]),
+        ("ROJO", ["colapso parcial", "+3 más"]),
+        ("ROJO · colapso parcial", []),
+        ("ROJO", []),
+    ]
+    verde = Box(0, 0, 1, 1, "VERDE", 0.9, "", ("sin_dano_visible",))
+    assert boxes._variants(verde) == [("VERDE · sin daño visible", []), ("VERDE", [])]
+    # Un análisis de antes de los hallazgos se dibuja como siempre: nivel y etiqueta en una línea.
+    assert boxes._variants(Box(0, 0, 1, 1, "ROJO", 0.9, "colapso total")) == [("ROJO · colapso total", []), ("ROJO", [])]
+    assert boxes._variants(Box(0, 0, 1, 1, "ROJO", 0.9, "")) == [("ROJO", [])]
+
+
+def test_en_un_video_pequeno_el_cuadro_completo_no_cabe_y_se_acorta():
+    # 640 px de ancho y un recuadro que ocupa casi todo: no hay sitio al lado, queda la versión corta.
+    box = Box(0.05, 0.2, 0.95, 0.9, "ROJO", 0.9, "x", ("colapso_parcial", "varillas_expuestas", "escombros", "tejas_caidas"))
+    _, y0, _, y1 = _place(box, width=640, height=360)
+    assert y1 - y0 < 0.5 * 360
+
+
+def test_el_cuadro_de_hallazgos_se_ve():
+    image = Image.new("RGB", (1920, 1080), "white")
+    box = Box(0.3, 0.4, 0.45, 0.6, "ROJO", 0.9, "techo", ("caida_de_techo", "escombros"))
+    out = draw_overlay(image, [(box_corners(box, 1920, 1080), box)])
+    x = round(0.45 * 1920) + 40
+    head = out.getpixel((x, round(0.4 * 1080) + 10))
+    body = out.getpixel((x, round(0.4 * 1080) + 75))
+    assert head[0] > 180 and head[1] < 90  # encabezado rojo
+    assert max(body) < 120  # fondo oscuro de los hallazgos (salvo donde cae una letra)
 
 
 def test_dibuja_recuadro_con_el_color_del_nivel():
@@ -183,13 +251,13 @@ def test_el_recuadro_se_mueve_con_la_imagen(paneo):
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="sin ffmpeg: pip install -r requirements-dron.txt")
-def test_video_completo_con_detector_falso(paneo, tmp_path, monkeypatch):
+def test_video_completo_con_detector_falso(paneo, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(tracking, "BACKEND_DIR", tmp_path)
     calls = []
 
     def detector(path):
         calls.append(path.name)
-        return [Box(0.2, 0.2, 0.5, 0.6, "AMARILLO", 0.8, "techo")]
+        return [Box(0.2, 0.2, 0.5, 0.6, "AMARILLO", 0.8, "techo", ("tejas_caidas", "grietas"))]
 
     args = Namespace(video=paneo, nombre="prueba", cada=1.0, max_cuadros=10, de_nuevo=False, si=True, no_abrir=True)
     assert tracking.run_video(args, "low", detector=detector) == 0
@@ -197,8 +265,18 @@ def test_video_completo_con_detector_falso(paneo, tmp_path, monkeypatch):
     assert (out_dir / "video_cajas.mp4").stat().st_size > 0
     saved = json.loads((out_dir / "cajas.json").read_text(encoding="utf-8"))
     assert saved["video"] == "paneo.mp4" and len(saved["cuadros_clave"]) == len(calls) > 0
+    assert saved["version"] == tracking.FORMAT_VERSION
+    first = next(iter(saved["cuadros_clave"].values()))[0]
+    assert first["findings"] == ["tejas_caidas", "grietas"]
 
-    # La segunda vez usa lo guardado y no vuelve a llamar.
-    calls.clear()
+    # Un cajas.json de antes de los hallazgos se sigue usando gratis, pero avisa cómo pedirlos.
+    del saved["version"]
+    for items in saved["cuadros_clave"].values():
+        for item in items:
+            del item["findings"]
+    (out_dir / "cajas.json").write_text(json.dumps(saved), encoding="utf-8")
+    capsys.readouterr()
     assert tracking.run_video(args, "low", detector=detector) == 0
-    assert calls == []
+    printed = capsys.readouterr().out
+    assert "antes de los hallazgos" in printed and "--de-nuevo" in printed
+    assert len(calls) == len(saved["cuadros_clave"])  # no volvió a preguntar

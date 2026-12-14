@@ -46,6 +46,8 @@ FIRST_KEY_S = 0.4  # el primer cuadro clave de cada escena, un poco después del
 KEYS_FILE = "cajas.json"
 OUTPUT_VIDEO = "video_cajas.mp4"
 KEYS_DIR = "clave"
+# 2: cada recuadro trae sus hallazgos. Los cajas.json de la versión 1 se siguen leyendo, sin hallazgos.
+FORMAT_VERSION = 2
 
 Detector = Callable[[Path], list[Box] | None]
 
@@ -197,6 +199,7 @@ def render(video: Path, motion: Motion, results: dict[int, list[Box]], out_path:
     )  # fmt: skip
     capture = _open_video(video)
     index = 0
+    sides: dict = {}  # de qué lado va el texto de cada edificación, para que no salte entre cuadros
     try:
         while index < motion.frame_count:
             ok, frame = capture.read()
@@ -204,7 +207,7 @@ def render(video: Path, motion: Motion, results: dict[int, list[Box]], out_path:
                 break
             rgb = Image.fromarray(cv2.cvtColor(frame[:height, :width], cv2.COLOR_BGR2RGB))
             shapes = _shapes_for(plan.get(index), width, height)
-            encoder.stdin.write(draw_overlay(rgb, shapes).tobytes())
+            encoder.stdin.write(draw_overlay(rgb, shapes, memory=sides).tobytes())
             index += 1
     finally:
         capture.release()
@@ -299,6 +302,10 @@ def run_video(args, effort: str, detector: Detector | None = None) -> int:
             print(f"    {len(failed)} cuadros clave fallaron; esos tramos usan el cuadro clave vecino.")
     else:
         print("2/3 Uso los recuadros guardados (gratis). Con --de-nuevo se le vuelve a preguntar a Claude.")
+        if _saved_version(keys_file) < FORMAT_VERSION:
+            cost = len(keys) * COST_PER_FRAME_USD
+            print(f"    Ojo: se guardaron antes de los hallazgos, así que el video sale sin ellos. "
+                  f"Para tenerlos, corre de nuevo con --de-nuevo (≈ USD {cost:.2f}).")
 
     total = sum(len(boxes) for boxes in results.values())
     print(f"3/3 Dibujando el video ({total} recuadros en {len(results)} cuadros clave)…")
@@ -319,6 +326,17 @@ def _load_results(path: Path, video: Path) -> dict[int, list[Box]]:
     return {int(k): boxes_from_json(v) for k, v in data.get("cuadros_clave", {}).items()}
 
 
+def _saved_version(path: Path) -> int:
+    try:
+        return int(json.loads(path.read_text(encoding="utf-8")).get("version", 1))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 1
+
+
 def _save_results(path: Path, video: Path, results: dict[int, list[Box]]) -> None:
-    data = {"video": video.name, "cuadros_clave": {str(k): boxes_to_json(v) for k, v in sorted(results.items())}}
+    data = {
+        "version": FORMAT_VERSION,
+        "video": video.name,
+        "cuadros_clave": {str(k): boxes_to_json(v) for k, v in sorted(results.items())},
+    }
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
