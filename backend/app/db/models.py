@@ -40,7 +40,7 @@ class Tenure(StrEnum):
 
 
 class VulnerableGroup(StrEnum):
-    NINOS = "NINOS"
+    NINOS = "NINOS"  # menores de 14 años (hasta diciembre de 2026 se preguntaba por niños o adolescentes)
     ADULTOS_MAYORES = "ADULTOS_MAYORES"
     DISCAPACIDAD = "DISCAPACIDAD"
     EMBARAZO = "EMBARAZO"
@@ -128,11 +128,15 @@ class Report(Base):
     urgent_need: Mapped[str | None] = mapped_column(String(32))
 
     # Hogar
+    income_lost: Mapped[str | None] = mapped_column(String(16))  # TOTAL, PARCIAL, NO
+    earners: Mapped[str | None] = mapped_column(String(16))  # aportaban antes del terremoto: NADIE, UNA, DOS_MAS
     estrato: Mapped[str | None] = mapped_column(String(16))  # "1".."6", RURAL, NO_SABE
+    sisben: Mapped[str | None] = mapped_column(String(16))  # A, B, C, D, NO_TIENE, NO_SABE
     household_size: Mapped[int | None] = mapped_column(Integer)
     vulnerable_groups: Mapped[str | None] = mapped_column(String(255))  # "NINOS,DISCAPACIDAD" o "NINGUNO"
     ethnicity: Mapped[str | None] = mapped_column(String(32))  # dato sensible: nunca se publica
     tenure: Mapped[str | None] = mapped_column(String(32))
+    insurance: Mapped[str | None] = mapped_column(String(16))  # HIPOTECA, HOGAR, COPROPIEDAD, NO, NO_SABE, NO_APLICA
 
     # Preguntas que el ciudadano decidió saltar ("estrato,tenencia"): un dato vacío no significa "no"
     skipped_questions: Mapped[str | None] = mapped_column(Text)
@@ -160,6 +164,9 @@ class Report(Base):
     business: Mapped["Business | None"] = relationship(
         back_populates="report", cascade="all, delete-orphan", uselist=False
     )
+    priorities: Mapped[list["PriorityAssessment"]] = relationship(
+        back_populates="report", cascade="all, delete-orphan", order_by="PriorityAssessment.id"
+    )
 
 
 class Business(Base):
@@ -185,6 +192,7 @@ class Business(Base):
     age_range: Mapped[str | None] = mapped_column(String(16))
     employees_range: Mapped[str | None] = mapped_column(String(16))
     jobs_at_risk: Mapped[int | None] = mapped_column(Integer)  # personas que hoy no pueden trabajar
+    only_income: Mapped[str | None] = mapped_column(String(16))  # único ingreso del hogar del dueño: SI, NO, NO_SABE
     tenure: Mapped[str | None] = mapped_column(String(32))
     digital_sales: Mapped[bool | None] = mapped_column(Boolean)  # vende por WhatsApp, redes o domicilios
     leadership_groups: Mapped[str | None] = mapped_column(String(255))  # "MUJER,VICTIMA_CONFLICTO" o "NINGUNO"
@@ -245,6 +253,27 @@ class ReportAlert(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     report: Mapped[Report] = relationship(back_populates="alerts")
+
+
+class PriorityAssessment(Base):
+    """Prioridad sugerida de un reporte (reglas en app/priority/rules.py). Nunca se publica ni se le muestra al ciudadano.
+
+    Si cambian las reglas o los datos se agrega otra fila: la última es la vigente y las demás quedan como historial.
+    """
+
+    __tablename__ = "priority_assessments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    report_id: Mapped[int] = mapped_column(ForeignKey("reports.id", ondelete="CASCADE"), index=True)
+    rules_version: Mapped[str] = mapped_column(String(16))
+    level: Mapped[int] = mapped_column(Integer)  # 1 (Inmediata) a 5 (Largo plazo)
+    danger: Mapped[int] = mapped_column(Integer)  # orden dentro de "Inmediata"; 0 en los demás niveles
+    score: Mapped[int] = mapped_column(Integer)  # 0 a 100: ordena dentro del nivel
+    must_call: Mapped[bool] = mapped_column(Boolean)  # falta una respuesta que podría subirlo de nivel
+    explanation: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    report: Mapped[Report] = relationship(back_populates="priorities")
 
 
 class ProcessedMessage(Base):

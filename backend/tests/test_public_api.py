@@ -44,7 +44,9 @@ async def test_coordenadas_redondeadas_todo_escrito(bot, client, api):
         "5",  # habitabilidad: no, a la intemperie
         "si",  # heridos
         "ni agua ni luz", "albergue",
-        "3", "2", "no", "indígena", "otro",
+        "sí, todos", "una persona",  # ingresos perdidos y cuántos aportaban
+        "3", "A5",  # estrato y Sisbén
+        "2", "no", "indígena", "otro", "seguro de hogar",
         "pasaporte", "Ana Pérez Ruiz", "AB12345", "no",
     ):
         await chat.text(answer)
@@ -56,8 +58,11 @@ async def test_coordenadas_redondeadas_todo_escrito(bot, client, api):
     assert report["displaced"] is True and report["injured"] is True
     assert report["urgent_need"] == "ALBERGUE"
     assert report["zone"] == "URBANA"
-    body =api.get("/api/v1/reports/public").text
-    for secret in ("INDIGENA", "AB12345", "estrato", "ethnicity", "PASAPORTE"):
+    body = api.get("/api/v1/reports/public").text + api.get("/api/v1/reports/stats").text
+    for secret in (
+        "INDIGENA", "AB12345", "estrato", "ethnicity", "PASAPORTE",
+        "income", "TOTAL\"", "earners", "sisben", "insurance", "HOGAR", "priorit", "level\":1", "score", "Inmediata",
+    ):  # fmt: skip
         assert secret not in body
 
 
