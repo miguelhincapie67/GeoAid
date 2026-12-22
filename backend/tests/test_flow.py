@@ -695,33 +695,33 @@ async def test_menu_sin_reportes_no_ofrece_ver_estado(chat):
     assert sm.BTN_STATUS not in ids and ids[0] == sm.BTN_NEW
 
 
-async def test_reiniciar_demo_solo_desde_celulares_del_stand(bot, client, settings, session_factory):
-    stand_phone = "573005550000"
+async def test_reiniciar_demo_solo_desde_celulares_de_prueba(bot, client, settings, session_factory):
+    test_phone = "573005550000"
     bot._settings = settings.model_copy(update={"DEMO_PHONES": "+57 300 555 0000, 573009990000"})
-    stand = Chat(bot, client, phone=stand_phone, name="Dueño Del Celular")
-    visitor = Chat(bot, client, phone="573001112222", name="Visitante")
+    tester = Chat(bot, client, phone=test_phone, name="Dueño Del Celular")
+    citizen = Chat(bot, client, phone="573001112222", name="Rosa")
 
-    replies = await stand.text("hola")
-    assert "Dueño" not in bodies(replies)  # en el stand no se saluda con el nombre del perfil
-    await complete_report(stand)
-    await stand.reply(sm.BTN_NEW)  # deja un borrador a medias
-    await stand.reply(sm.BTN_YES)
+    replies = await tester.text("hola")
+    assert "Dueño" not in bodies(replies)  # en un celular de prueba no se saluda con el nombre del perfil
+    await complete_report(tester)
+    await tester.reply(sm.BTN_NEW)  # deja un borrador a medias
+    await tester.reply(sm.BTN_YES)
 
-    replies = await stand.text("Reiniciar demo")
+    replies = await tester.text("Reiniciar demo")
     assert "Demo reiniciada" in bodies(replies)
     assert isinstance(replies[-1], Buttons) and replies[-1].buttons[0][0] == sm.BTN_ACCEPT
-    user = user_of(session_factory, stand_phone)
+    user = user_of(session_factory, test_phone)
     assert user.state == State.WAITING_TERMS
     assert user.terms_accepted_at is None and user.document_id is None and user.document_type is None
     assert not user.id_confirmed and user.selfie_consent_at is None
-    reports = reports_of(session_factory, stand_phone)
+    reports = reports_of(session_factory, test_phone)
     assert [r.status for r in reports] == [ReportStatus.PENDIENTE_REVISION]  # el enviado se conserva, el borrador no
 
-    # Un visitante normal no puede reiniciar y sí ve su nombre
-    assert "Visitante" in bodies(await visitor.text("hola"))
-    replies = await visitor.text("reiniciar demo")
+    # Un ciudadano normal no puede reiniciar y sí ve su nombre
+    assert "Rosa" in bodies(await citizen.text("hola"))
+    replies = await citizen.text("reiniciar demo")
     assert "Demo reiniciada" not in bodies(replies)
-    assert state_of(session_factory, visitor) == State.WAITING_TERMS
+    assert state_of(session_factory, citizen) == State.WAITING_TERMS
 
 
 async def test_otra_vivienda_reutiliza_la_identidad(chat, session_factory, ocr):

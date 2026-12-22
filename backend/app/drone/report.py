@@ -1,4 +1,4 @@
-"""Mapa del vuelo para la pantalla del stand: un solo archivo HTML junto a la carpeta de cuadros.
+"""Mapa del vuelo para mostrar en pantalla: un solo archivo HTML junto a la carpeta de cuadros.
 
 Leaflet va incluido en el archivo, así que la ruta, los puntos y los cuadros se ven sin internet;
 solo el fondo del mapa (OpenStreetMap) necesita conexión.

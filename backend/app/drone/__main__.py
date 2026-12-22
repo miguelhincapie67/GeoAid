@@ -1,4 +1,4 @@
-"""Procesa un vuelo del dron y arma el mapa para el stand.
+"""Procesa un vuelo del dron y arma el mapa.
 
 Desde la carpeta backend/ (en Windows):
 

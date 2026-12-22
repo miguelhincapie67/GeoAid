@@ -1,6 +1,6 @@
 """Todos los textos que el bot le envía al ciudadano.
 
-Escenario de la demo: el mismo de la web del equipo (terremoto del 10 de agosto).
+Escenario: el terremoto del 10 de agosto de 2026, el mismo de la web del equipo.
 Límites de WhatsApp: cuerpo de mensaje interactivo <= 1024 caracteres, título de botón <= 20,
 título de fila de lista <= 24, descripción de fila <= 72.
 """
@@ -22,17 +22,19 @@ def welcome_back(name: str | None) -> str:
     return f"Hola{' ' + name if name else ''}, ¿en qué te podemos ayudar?"
 
 
-# Texto presentable para la demo. Antes de operar con una entidad real debe validarlo un abogado.
+# Antes de operar con una entidad real debe validarlo un abogado: faltan el responsable del tratamiento, su
+# contacto y cuánto tiempo se guardan los datos.
 TERMS = (
     "*Autorización de tratamiento de datos (Ley 1581 de 2012)*\n\n"
     "Para registrar tu reporte necesitamos tu nombre, número de cédula, ubicación, fotos del inmueble "
     "y datos de tu hogar o de tu negocio. Los usaremos únicamente para evaluar los daños y priorizar ayudas. "
     "Las fotos de los daños las revisa un servicio de inteligencia artificial (Claude, de Anthropic) "
     "solo para clasificar el daño de forma preliminar. "
-    "Las preguntas sobre pertenencia étnica y la foto de tu rostro son *opcionales*. "
+    "Son *opcionales* la foto de tu rostro y las preguntas sobre salud, discapacidad, embarazo, conflicto "
+    "armado, migración y pertenencia étnica. "
     "Puedes consultar, corregir o pedir que se eliminen tus datos en cualquier momento.\n\n"
-    "_GeoAid es un prototipo universitario presentado en Expoandes: los datos se usan solo para esta "
-    "demostración y se eliminan al terminar el evento._\n\n"
+    "_GeoAid es un proyecto universitario en etapa de prueba: ordena los reportes, pero no entrega ayudas "
+    "ni reemplaza el registro oficial de damnificados._\n\n"
     "¿Autorizas el tratamiento de tus datos?"
 )
 TERMS_ACCEPTED = "Gracias."
@@ -616,8 +618,7 @@ ASK_ID_METHOD = "¿Tienes tu cédula *a mano* para tomarle una foto?"
 
 ASK_CEDULA = (
     "Envía una *foto clara del frente de tu cédula*.\n"
-    "Consejos: buena luz, sin reflejos y que se vea completa.\n\n"
-    "_En el stand puedes usar la cédula de muestra._"
+    "Consejos: buena luz, sin reflejos y que se vea completa."
 )
 CEDULA_REUSED = "Usaremos los datos de identificación que ya registraste."
 READING_CEDULA = "Recibimos la foto. Estamos leyendo tu cédula…"
@@ -654,7 +655,7 @@ ASK_SELFIE_CONSENT = (
     "Como no enviaste foto de tu documento, puedes enviarnos una selfie para que el equipo que visite "
     "la vivienda pueda reconocerte.\n\n"
     "La foto del rostro es un *dato sensible (biométrico)*: no es obligatoria y tu reporte sigue igual "
-    "si respondes No. Solo la ve el equipo de GeoAid y se elimina al terminar el evento.\n\n"
+    "si respondes No. Solo la ve el equipo de GeoAid y puedes pedir que la eliminemos cuando quieras.\n\n"
     "¿Autorizas el uso de una foto de tu rostro?"
 )
 ASK_SELFIE = (
@@ -786,6 +787,6 @@ HELP = (
     f"• Emergencias: *{EMERGENCY_LINE}*"
 )
 CANCELLED = "Listo, descartamos el reporte que estabas llenando."
-DEMO_RESET = "Demo reiniciada. Este celular quedó listo para el siguiente visitante."
+DEMO_RESET = "Demo reiniciada. Este celular quedó como nuevo para otra prueba."
 INVALID = "No entendí tu respuesta."
 GENERIC_ERROR = "Tuvimos un problema procesando tu mensaje. Inténtalo de nuevo en unos minutos."

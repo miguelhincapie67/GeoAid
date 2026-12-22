@@ -23,5 +23,5 @@ Write-Host "Ctrl+C para detener."
 # uvicorn escribe sus logs por stderr. Se redirige dentro de cmd para que PowerShell 5.1
 # no los muestre como errores rojos (NativeCommandError).
 $ErrorActionPreference = "Continue"
-# Sin --reload: más estable durante el evento.
+# Sin --reload: más estable.
 cmd /c ".venv\Scripts\python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 2>&1" | Tee-Object -FilePath $log

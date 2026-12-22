@@ -510,7 +510,7 @@ class Bot:
         return ctx.user.phone in self._settings.demo_phones
 
     def _display_name(self, ctx: Ctx) -> str | None:
-        # En los celulares del stand el nombre de perfil es el del dueño, no el del visitante.
+        # Los celulares de prueba pasan de mano en mano: el nombre de perfil no es el de quien está probando.
         return None if self._is_demo_phone(ctx) else ctx.user.profile_name
 
     async def _notify_now(self, ctx: Ctx, body: str) -> None:
@@ -844,7 +844,7 @@ class Bot:
     # ------------------------------------------------------------------ comandos globales
 
     async def _demo_reset(self, ctx: Ctx) -> None:
-        """Deja un celular del stand como nuevo. Los reportes ya enviados se conservan (alimentan el mapa)."""
+        """Deja un celular de prueba como nuevo. Los reportes ya enviados se conservan (alimentan el mapa)."""
         self._discard_draft(ctx)
         user = ctx.user
         user.state = State.START

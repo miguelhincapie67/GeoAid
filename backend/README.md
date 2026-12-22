@@ -62,7 +62,7 @@ Todos los comandos se ejecutan dentro de `backend/`.
 **Comandos especiales en el chat:**
 - `cancelar`: descarta el reporte en curso.
 - `ayuda`: muestra las opciones de ayuda.
-- `reiniciar demo`: solo funciona desde los números en `DEMO_PHONES`. Deja el celular como nuevo para el siguiente visitante y conserva los reportes ya enviados.
+- `reiniciar demo`: solo funciona desde los números en `DEMO_PHONES`. Deja el celular como nuevo para otra prueba y conserva los reportes ya enviados.
 
 ## Configuración en Meta (gratis)
 
@@ -193,7 +193,7 @@ Las tablas principales son:
   - `OBLIGACIONES_PENDIENTES`: detalla cuáles no están al día;
 - `processed_messages`: para descartar mensajes duplicados.
 
-Antes del evento conviene copiar `geoaid.db` y `data/` como respaldo. **Después del evento hay que borrarlos**, como promete el texto de autorización.
+Son datos personales: conviene tener un respaldo de `geoaid.db` y `data/`, y **borrar los reportes de prueba antes de recibir reportes reales**. En Railway se vacía el volumen desde su configuración (*Wipe Volume*) y se reinicia el servicio: al arrancar, el bot crea la base de nuevo.
 
 **Con ngrok gratis**, cada `fetch` debe incluir el encabezado `ngrok-skip-browser-warning: true`; si no, ngrok devuelve su página de advertencia en vez del JSON. Consultar cada 5 a 10 segundos. CORS ya permite `https://geo-aid-coral.vercel.app` y `localhost:3000`.
 
@@ -232,7 +232,7 @@ Al recibir las fotos del daño, `analyze_building_damage` se las envía a Claude
 
 Lo que vio el modelo ("grieta diagonal en muro de carga", etc.) queda en los logs del bot.
 
-Es una clasificación **preliminar para priorizar visitas**: el reporte sigue pendiente de revisión humana y el bot **no** le dice el color al ciudadano. Queda sin clasificar si las fotos no muestran la edificación, si la confianza es menor que 0,4, si la API falla o si no hay `ANTHROPIC_API_KEY` en el `.env`.
+Es una clasificación **preliminar para priorizar visitas**: el reporte sigue pendiente de revisión humana. El bot le muestra al ciudadano el color estimado con advertencias de seguridad (`DAMAGE_RESULT` en `app/content.py`). Queda sin clasificar si las fotos no muestran la edificación, si la confianza es menor que 0,4, si la API falla o si no hay `ANTHROPIC_API_KEY` en el `.env`.
 
 Para configurarlo, crea una clave en [platform.claude.com](https://platform.claude.com), cárgale créditos y ponla en `ANTHROPIC_API_KEY`. El modelo se cambia con `VISION_MODEL`.
 
@@ -271,7 +271,7 @@ El `.SRT` se busca solo junto al video, con el mismo nombre. Se pueden pasar `--
 
 - **Costo:** cerca de 1 centavo de dólar por cuadro con Sonnet 5.5. Por eso hay un tope de 40 cuadros por video (`--max-cuadros`).
 - **Lo que dice el mapa es preliminar.** Verde significa "sin daño visible desde el aire", nunca "habitable": el interior no se ve desde arriba.
-- **Privacidad:** los cuadros pueden mostrar personas y placas. No se publican y se borran después de la demo.
+- **Privacidad:** los cuadros pueden mostrar personas y placas. No se publican. Hay que borrarlos cuando ya no se necesiten.
 - **Vuelos:** con el dron registrado ante la Aerocivil y respetando las distancias del RAC 100.
 
 ### Recuadros por edificación en el video
@@ -287,7 +287,7 @@ Devuelve el mismo video del dron con un recuadro de color sobre cada edificació
 ```
 
 - **Costo:** cerca de 2 centavos de dólar por cuadro clave, con un tope de 30 por video (`--max-cuadros`). Los recuadros quedan en `cajas.json`: volver a dibujar el mismo video es gratis (`--de-nuevo` le pregunta otra vez a Claude).
-- **No es en vivo:** el video se procesa después del vuelo. En la expo se proyecta el resultado, que no depende del internet del lugar.
+- **No es en vivo:** el video se procesa después del vuelo. Se proyecta el resultado, que no depende del internet del lugar.
 - **Es aproximado:** los recuadros y los niveles son una estimación para priorizar, igual que el semáforo.
 - **El color no contradice el texto:** un hallazgo grave obliga a un nivel mínimo, con los criterios del semáforo de WhatsApp (por ejemplo, "caída de techo" siempre queda en ROJO y "grietas", al menos en AMARILLO).
 - **Si el texto no cabe**, se acorta: primero el hallazgo más grave y "+N más", luego una sola línea, luego solo el nivel.
@@ -303,7 +303,7 @@ alembic upgrade head
 
 ## Pasar a la versión paga (sin tocar el código)
 
-**Número real con QR** (cada visitante usa su propio celular; los mensajes de la demo siguen saliendo en 0 COP):
+**Número real con QR** (cada ciudadano usa su propio celular):
 1. Conseguir un número sin WhatsApp activo (una línea sin uso, un fijo o una SIM prepago).
 2. En WhatsApp Manager: Agregar número → verificar → nombre visible "GeoAid" (Meta lo revisa en horas o días) → agregar un método de pago.
 3. Cambiar en `.env` solo `WHATSAPP_PHONE_NUMBER_ID` (y el token, si cambia).
