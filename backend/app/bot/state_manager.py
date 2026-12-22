@@ -40,6 +40,7 @@ from app.db.models import (
     User,
     VulnerableGroup,
 )
+from app.priority import store as priority
 from app.services import alerts, codes, media_service, ocr_service, vision_service
 from app.services.ocr_service import IdData
 from app.services.vision_service import DamageAssessment
@@ -1597,6 +1598,10 @@ class Bot:
         report.submitted_at = datetime.now(UTC)
         ctx.db.flush()
         alerts.evaluate_on_submit(ctx.db, report)
+        try:
+            priority.save(report)  # privada: ni se publica ni se le dice al ciudadano
+        except Exception:
+            logger.exception("No se pudo calcular la prioridad del reporte %s", report.id)
 
         # El ciudadano ve el nivel estimado con sus advertencias de seguridad, antes del código.
         ctx.out.append(Text(content.damage_result(report.damage_level)))
