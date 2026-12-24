@@ -1,3 +1,4 @@
+import pytest
 from sqlalchemy import select
 
 from app import content
@@ -34,19 +35,29 @@ async def situation_block(chat: Chat, injured: bool = False) -> None:
     await chat.reply(sm.URGENT_NEED_PREFIX + "ALIMENTOS")
 
 
+async def economy_block(chat: Chat, estrato: str | None = "2") -> None:
+    """Ingresos, cuántos aportaban, estrato (en zona rural no se pregunta) y Sisbén."""
+    await chat.reply(sm.INCOME_LOST_PREFIX + "PARCIAL")
+    await chat.reply(sm.EARNERS_PREFIX + "DOS_MAS")
+    if estrato:
+        await chat.reply(sm.ESTRATO_PREFIX + estrato)
+    await chat.reply(sm.SISBEN_PREFIX + "B")
+
+
 async def household_block(chat: Chat) -> None:
-    await chat.reply(sm.ESTRATO_PREFIX + "2")
+    await economy_block(chat)
     await chat.text("4")
     await chat.text("1,3")
     await chat.reply(sm.ETHNICITY_PREFIX + "NINGUNA")
-    await chat.reply(sm.TENURE_PREFIX + "ARRENDATARIO")
+    await chat.reply(sm.TENURE_PREFIX + "ARRENDATARIO")  # a un arrendatario no se le pregunta por el seguro
 
 
-async def reach_household(chat: Chat) -> None:
-    """Hasta la pregunta del estrato."""
+async def reach_household(chat: Chat, estrato: str = "2") -> None:
+    """Hasta la pregunta de cuántas personas viven en el hogar."""
     await start_report(chat)
     await location_block(chat)
     await situation_block(chat)
+    await economy_block(chat, estrato)
 
 
 async def reach_doc_type(chat: Chat, at_property: bool = True) -> None:
@@ -75,16 +86,20 @@ async def complete_report(chat: Chat, photo_ids=("dano-1",), at_property: bool =
 
 
 async def another_house_until_identity(chat: Chat) -> list:
-    """Desde el menú: otra vivienda hasta después de la tenencia. Devuelve la última respuesta."""
+    """Desde el menú: otra vivienda hasta después del seguro. Devuelve la última respuesta."""
     await chat.reply(sm.BTN_NEW)
     await chat.reply(sm.BTN_YES)
     await location_block(chat, "Calarcá")
     await situation_block(chat)
+    await chat.text("no")  # no perdió ingresos
+    await chat.text("2")  # aportaban dos personas
     await chat.text("1")  # estrato
+    await chat.text("C10")  # Sisbén
     await chat.text("2")  # personas
     await chat.text("0")  # vulnerable: ninguno
     await chat.text("prefiero no responder")
-    return await chat.text("propietario")
+    await chat.text("propietario")
+    return await chat.text("ninguno")  # seguro
 
 
 # ---------------------------------------------------------------- utilidades
@@ -142,17 +157,29 @@ async def test_camino_feliz_completo(chat, session_factory, settings):
     replies = await chat.reply(sm.URGENT_NEED_PREFIX + "ALBERGUE")
 
     # Hogar
+    assert isinstance(replies[-1], Buttons) and "perdió ingresos" in replies[-1].body
+    assert [title for _, title in replies[-1].buttons] == ["Sí, todos", "Sí, una parte", "No"]
+    replies = await chat.reply(sm.INCOME_LOST_PREFIX + "TOTAL")
+    assert isinstance(replies[-1], Buttons) and "aportaban dinero" in replies[-1].body
+    replies = await chat.reply(sm.EARNERS_PREFIX + "UNA")
     assert "estrato" in replies[-1].body
-    await chat.reply(sm.ESTRATO_PREFIX + "2")
+    replies = await chat.reply(sm.ESTRATO_PREFIX + "2")
+    assert isinstance(replies[-1], ListMessage) and "Sisbén" in replies[-1].body
+    replies = await chat.reply(sm.SISBEN_PREFIX + "A")
+    assert "Cuántas personas" in replies[-1].body
     replies = await chat.text("4 personas")
     assert isinstance(replies[-1], Buttons) and "Víctimas del conflicto" in replies[-1].body
+    assert "Menores de 14 años" in replies[-1].body and "adolescentes" not in replies[-1].body
     replies = await chat.text("1, 5, 7")
     assert isinstance(replies[-1], ListMessage) and "étnicos" in replies[-1].body
     replies = await chat.reply(sm.ETHNICITY_PREFIX + "AFRO")
     assert isinstance(replies[-1], ListMessage) and "relación con la vivienda" in replies[-1].body
 
+    replies = await chat.reply(sm.TENURE_PREFIX + "PROPIETARIO")
+    assert isinstance(replies[-1], ListMessage) and "crédito hipotecario" in replies[-1].body
+
     # Identidad con cédula + OCR
-    replies = await chat.reply(sm.TENURE_PREFIX + "ARRENDATARIO")
+    replies = await chat.reply(sm.HOME_INSURANCE_PREFIX + "HIPOTECA")
     assert "documento de identidad" in replies[-1].body
     replies = await chat.reply(sm.DOC_TYPE_PREFIX + "CC")
     assert isinstance(replies[-1], Buttons) and "a mano" in replies[-1].body
@@ -184,9 +211,10 @@ async def test_camino_feliz_completo(chat, session_factory, settings):
     assert (report.habitability, report.injured, report.services, report.urgent_need) == (
         "NO_ALBERGUE", False, "NINGUNO", "ALBERGUE"
     )
-    assert (report.estrato, report.household_size, report.ethnicity) == ("2", 4, "AFRO")
+    assert (report.income_lost, report.earners, report.estrato, report.sisben) == ("TOTAL", "UNA", "2", "A")
+    assert (report.household_size, report.ethnicity) == (4, "AFRO")
     assert report.vulnerable_groups == "NINOS,VICTIMA_CONFLICTO,JEFATURA_FEMENINA"
-    assert report.tenure == "ARRENDATARIO"
+    assert (report.tenure, report.insurance) == ("PROPIETARIO", "HIPOTECA")
     assert (report.citizen_document_type, report.citizen_document_id) == ("CC", "1015234890")
     assert report.damage_level == "AMARILLO"
     assert len(report.confirmation_code) == 8 and set(report.confirmation_code) <= set(ALPHABET)
@@ -206,11 +234,15 @@ async def test_listas_aceptan_numero_o_nombre_escrito(chat, session_factory):
     await chat.text("no")  # heridos
     await chat.text("solo luz")  # servicios por nombre
     await chat.text("medicamentos")  # necesidad por nombre
+    await chat.text("si, una parte")  # ingresos por nombre
+    await chat.text("1")  # aportaba una persona: es la cantidad, no la posición del botón
     await chat.text("Rural / sin estrato")
+    await chat.text("no tengo")  # Sisbén
     [report] = reports_of(session_factory, chat.phone)
     assert (report.habitability, report.services, report.urgent_need, report.estrato) == (
         "NO_ALBERGUE", "SOLO_LUZ", "MEDICAMENTOS", "RURAL"
     )
+    assert (report.income_lost, report.earners, report.sisben) == ("PARCIAL", "UNA", "NO_TIENE")
     assert state_of(session_factory, chat) == State.WAITING_HOUSEHOLD
 
 
@@ -236,7 +268,6 @@ async def test_heridos_da_la_linea_123_y_alerta_prioritaria(chat, session_factor
 
 async def test_entrada_invalida_repite_la_pregunta_sin_perder_el_estado(chat, session_factory):
     await reach_household(chat)
-    await chat.reply(sm.ESTRATO_PREFIX + "3")
     replies = await chat.text("muchos")
     assert "entre 1 y 30" in bodies(replies)
     assert "Cuántas personas" in bodies(replies)
@@ -245,7 +276,6 @@ async def test_entrada_invalida_repite_la_pregunta_sin_perder_el_estado(chat, se
 
 async def test_hogar_desde_la_lista_y_seis_o_mas(chat, session_factory):
     await reach_household(chat)
-    await chat.reply(sm.ESTRATO_PREFIX + "1")
     replies = await chat.reply(sm.HOUSEHOLD_PREFIX + content.HOUSEHOLD_MORE_ID)
     assert "número exacto" in bodies(replies)
     await chat.text("9")
@@ -256,7 +286,6 @@ async def test_hogar_desde_la_lista_y_seis_o_mas(chat, session_factory):
 
 async def test_poblacion_vulnerable_si_luego_cuales_y_no(chat, session_factory):
     await reach_household(chat)
-    await chat.reply(sm.ESTRATO_PREFIX + "1")
     await chat.reply(sm.HOUSEHOLD_PREFIX + "3")
     assert "Cuáles" in bodies(await chat.reply(sm.BTN_YES))
     assert "No entendí" in bodies(await chat.text("9"))
@@ -270,7 +299,7 @@ async def test_poblacion_vulnerable_si_luego_cuales_y_no(chat, session_factory):
     await chat.reply(sm.BTN_YES)
     await location_block(chat)
     await situation_block(chat)
-    await chat.reply(sm.ESTRATO_PREFIX + "1")
+    await economy_block(chat)
     await chat.reply(sm.HOUSEHOLD_PREFIX + "1")
     await chat.reply(sm.BTN_NO)
     [report] = reports_of(session_factory, chat.phone)
@@ -278,14 +307,74 @@ async def test_poblacion_vulnerable_si_luego_cuales_y_no(chat, session_factory):
 
 
 async def test_etnia_prefiero_no_responder(chat, session_factory):
-    await reach_household(chat)
-    await chat.reply(sm.ESTRATO_PREFIX + "NO_SABE")
+    await reach_household(chat, estrato="NO_SABE")
     await chat.reply(sm.HOUSEHOLD_PREFIX + "2")
     await chat.reply(sm.BTN_NO)
     await chat.reply(sm.ETHNICITY_PREFIX + "NO_RESPONDE")
     [report] = reports_of(session_factory, chat.phone)
     assert (report.estrato, report.ethnicity) == ("NO_SABE", "NO_RESPONDE")
     assert state_of(session_factory, chat) == State.WAITING_TENURE
+
+
+# ---------------------------------------------------------------- ingresos, Sisbén y seguro
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("0", "NADIE"), ("nadie", "NADIE"), ("1", "UNA"), ("solo yo", "UNA"), ("Una persona", "UNA"),
+        ("2", "DOS_MAS"), ("dos", "DOS_MAS"), ("éramos 4", "DOS_MAS"),
+    ],
+)  # fmt: skip
+async def test_cuantos_aportaban_un_numero_es_la_cantidad(chat, session_factory, written, expected):
+    await start_report(chat)
+    await location_block(chat)
+    await situation_block(chat)
+    await chat.reply(sm.INCOME_LOST_PREFIX + "TOTAL")
+    assert "No entendí" in bodies(await chat.text("depende"))
+    await chat.text(written)
+    [report] = reports_of(session_factory, chat.phone)
+    assert report.earners == expected
+    assert state_of(session_factory, chat) == State.WAITING_ESTRATO
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("B4", "B"), ("c 12", "C"), ("d", "D"), ("Sisbén A3", "A"), ("grupo b", "B"), ("grupo C5", "C"),
+        ("no tengo", "NO_TIENE"), ("No tengo Sisbén", "NO_TIENE"), ("no sé", "NO_SABE"),
+    ],
+)  # fmt: skip
+async def test_sisben_acepta_la_letra_o_la_clasificacion_completa(chat, session_factory, written, expected):
+    await start_report(chat)
+    await location_block(chat)
+    await situation_block(chat)
+    await chat.text("no")
+    await chat.text("dos o más")
+    await chat.text("2")
+    assert "No entendí" in bodies(await chat.text("z9"))
+    await chat.text(written)
+    [report] = reports_of(session_factory, chat.phone)
+    assert (report.income_lost, report.sisben) == ("NO", expected)
+    assert state_of(session_factory, chat) == State.WAITING_HOUSEHOLD
+
+
+@pytest.mark.parametrize("tenure", [option[0] for option in content.TENURE_OPTIONS])
+async def test_el_seguro_no_se_pregunta_a_quien_arrienda_o_vive_en_casa_prestada(chat, session_factory, tenure):
+    await reach_household(chat)
+    await chat.text("3")
+    await chat.text("no")
+    await chat.reply(sm.ETHNICITY_PREFIX + "NINGUNA")
+    replies = await chat.reply(sm.TENURE_PREFIX + tenure)
+    [report] = reports_of(session_factory, chat.phone)
+    if tenure in content.HOME_INSURANCE_NOT_ASKED:
+        assert report.insurance == "NO_APLICA" and report.skipped_questions is None
+    else:
+        assert report.insurance is None and "crédito hipotecario" in replies[-1].body
+        await chat.text("no")
+        [report] = reports_of(session_factory, chat.phone)
+        assert report.insurance == "NO"
+    assert state_of(session_factory, chat) == State.WAITING_DOC_TYPE
 
 
 # ---------------------------------------------------------------- ubicación
@@ -375,7 +464,11 @@ async def test_zona_rural_pide_vereda_y_pueblo_cercano_y_no_pregunta_estrato(cha
     assert "pueblo o municipio más cercano" in bodies(replies)
     assert not isinstance(replies[-1], ListMessage)  # en zona rural se escribe, no hay lista
     await chat.text("Timbío, Cauca")
-    await situation_block(chat)  # la necesidad urgente lleva directo a personas del hogar
+    await situation_block(chat)
+    await chat.reply(sm.INCOME_LOST_PREFIX + "NO")
+    replies = await chat.reply(sm.EARNERS_PREFIX + "DOS_MAS")
+    assert "Sisbén" in replies[-1].body  # sin estrato, pero el Sisbén sí se pregunta
+    await chat.reply(sm.SISBEN_PREFIX + "NO_SABE")
     assert state_of(session_factory, chat) == State.WAITING_HOUSEHOLD
     [report] = reports_of(session_factory, chat.phone)
     assert report.zone == "RURAL"
@@ -408,22 +501,27 @@ async def test_saltar_preguntas_opcionales_queda_registrado(chat, session_factor
     await chat.reply(sm.BTN_SKIP)  # heridos (botón)
     await chat.text("Saltar")  # servicios (escrito)
     await chat.reply(sm.URGENT_NEED_PREFIX + "AGUA")
+    await chat.text("saltar")  # ingresos
+    await chat.text("saltar")  # cuántos aportaban
     await chat.text("omitir")  # estrato
+    await chat.reply(sm.BTN_SKIP)  # Sisbén (fila de la lista)
     await chat.reply(sm.BTN_SKIP)  # personas del hogar
     await chat.reply(sm.BTN_YES)  # población vulnerable: sí...
     await chat.text("saltar")  # ...pero no dice cuáles
     await chat.text("saltar")  # etnia
-    replies = await chat.reply(sm.BTN_SKIP)  # tenencia
+    await chat.reply(sm.BTN_SKIP)  # tenencia
+    replies = await chat.reply(sm.BTN_SKIP)  # seguro: sin saber la tenencia, se pregunta
     assert "documento de identidad" in replies[-1].body
 
     [report] = reports_of(session_factory, chat.phone)
     assert report.skipped_questions == (
-        "direccion,habitabilidad,heridos,servicios,estrato,personas_hogar,"
-        "poblacion_vulnerable,pertenencia_etnica,tenencia"
+        "direccion,habitabilidad,heridos,servicios,ingresos_perdidos,personas_que_aportan,estrato,sisben,"
+        "personas_hogar,poblacion_vulnerable,pertenencia_etnica,tenencia,seguro_vivienda"
     )
     assert report.address_text is None and report.habitability is None and report.injured is None
     assert report.services is None and report.estrato is None and report.household_size is None
     assert report.vulnerable_groups is None and report.ethnicity is None and report.tenure is None
+    assert report.income_lost is report.earners is report.sisben is report.insurance is None
     assert report.urgent_need == "AGUA" and report.municipality == "Cali, Valle del Cauca"
     assert AlertCode.SIN_VIVIENDA not in alert_codes(report) and AlertCode.HERIDOS not in alert_codes(report)
 
@@ -695,33 +793,33 @@ async def test_menu_sin_reportes_no_ofrece_ver_estado(chat):
     assert sm.BTN_STATUS not in ids and ids[0] == sm.BTN_NEW
 
 
-async def test_reiniciar_demo_solo_desde_celulares_del_stand(bot, client, settings, session_factory):
-    stand_phone = "573005550000"
+async def test_reiniciar_demo_solo_desde_celulares_de_prueba(bot, client, settings, session_factory):
+    test_phone = "573005550000"
     bot._settings = settings.model_copy(update={"DEMO_PHONES": "+57 300 555 0000, 573009990000"})
-    stand = Chat(bot, client, phone=stand_phone, name="Dueño Del Celular")
-    visitor = Chat(bot, client, phone="573001112222", name="Visitante")
+    tester = Chat(bot, client, phone=test_phone, name="Dueño Del Celular")
+    citizen = Chat(bot, client, phone="573001112222", name="Rosa")
 
-    replies = await stand.text("hola")
-    assert "Dueño" not in bodies(replies)  # en el stand no se saluda con el nombre del perfil
-    await complete_report(stand)
-    await stand.reply(sm.BTN_NEW)  # deja un borrador a medias
-    await stand.reply(sm.BTN_YES)
+    replies = await tester.text("hola")
+    assert "Dueño" not in bodies(replies)  # en un celular de prueba no se saluda con el nombre del perfil
+    await complete_report(tester)
+    await tester.reply(sm.BTN_NEW)  # deja un borrador a medias
+    await tester.reply(sm.BTN_YES)
 
-    replies = await stand.text("Reiniciar demo")
+    replies = await tester.text("Reiniciar demo")
     assert "Demo reiniciada" in bodies(replies)
     assert isinstance(replies[-1], Buttons) and replies[-1].buttons[0][0] == sm.BTN_ACCEPT
-    user = user_of(session_factory, stand_phone)
+    user = user_of(session_factory, test_phone)
     assert user.state == State.WAITING_TERMS
     assert user.terms_accepted_at is None and user.document_id is None and user.document_type is None
     assert not user.id_confirmed and user.selfie_consent_at is None
-    reports = reports_of(session_factory, stand_phone)
+    reports = reports_of(session_factory, test_phone)
     assert [r.status for r in reports] == [ReportStatus.PENDIENTE_REVISION]  # el enviado se conserva, el borrador no
 
-    # Un visitante normal no puede reiniciar y sí ve su nombre
-    assert "Visitante" in bodies(await visitor.text("hola"))
-    replies = await visitor.text("reiniciar demo")
+    # Un ciudadano normal no puede reiniciar y sí ve su nombre
+    assert "Rosa" in bodies(await citizen.text("hola"))
+    replies = await citizen.text("reiniciar demo")
     assert "Demo reiniciada" not in bodies(replies)
-    assert state_of(session_factory, visitor) == State.WAITING_TERMS
+    assert state_of(session_factory, citizen) == State.WAITING_TERMS
 
 
 async def test_otra_vivienda_reutiliza_la_identidad(chat, session_factory, ocr):

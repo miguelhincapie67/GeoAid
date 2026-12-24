@@ -1,6 +1,6 @@
 """Todos los textos que el bot le envía al ciudadano.
 
-Escenario de la demo: el mismo de la web del equipo (terremoto del 10 de agosto).
+Escenario: el terremoto del 10 de agosto de 2026, el mismo de la web del equipo.
 Límites de WhatsApp: cuerpo de mensaje interactivo <= 1024 caracteres, título de botón <= 20,
 título de fila de lista <= 24, descripción de fila <= 72.
 """
@@ -22,17 +22,19 @@ def welcome_back(name: str | None) -> str:
     return f"Hola{' ' + name if name else ''}, ¿en qué te podemos ayudar?"
 
 
-# Texto presentable para la demo. Antes de operar con una entidad real debe validarlo un abogado.
+# Antes de operar con una entidad real debe validarlo un abogado: faltan el responsable del tratamiento, su
+# contacto, cuánto tiempo se guardan los datos y con qué entidad se comparten (el Excel de app/priority).
 TERMS = (
     "*Autorización de tratamiento de datos (Ley 1581 de 2012)*\n\n"
     "Para registrar tu reporte necesitamos tu nombre, número de cédula, ubicación, fotos del inmueble "
     "y datos de tu hogar o de tu negocio. Los usaremos únicamente para evaluar los daños y priorizar ayudas. "
     "Las fotos de los daños las revisa un servicio de inteligencia artificial (Claude, de Anthropic) "
     "solo para clasificar el daño de forma preliminar. "
-    "Las preguntas sobre pertenencia étnica y la foto de tu rostro son *opcionales*. "
+    "Son *opcionales* la foto de tu rostro y las preguntas sobre salud, discapacidad, embarazo, conflicto "
+    "armado, migración y pertenencia étnica. "
     "Puedes consultar, corregir o pedir que se eliminen tus datos en cualquier momento.\n\n"
-    "_GeoAid es un prototipo universitario presentado en Expoandes: los datos se usan solo para esta "
-    "demostración y se eliminan al terminar el evento._\n\n"
+    "_GeoAid es un proyecto universitario en etapa de prueba: ordena los reportes, pero no entrega ayudas "
+    "ni reemplaza el registro oficial de damnificados._\n\n"
     "¿Autorizas el tratamiento de tus datos?"
 )
 TERMS_ACCEPTED = "Gracias."
@@ -206,6 +208,44 @@ URGENT_NEED_OPTIONS = (
 
 # --- Hogar -------------------------------------------------------------------------------
 
+# Botones: (id, título <= 20, "")
+ASK_INCOME_LOST = (
+    "¿Tu hogar *perdió ingresos* por el terremoto? Por ejemplo, alguien se quedó sin trabajo o cerró su negocio."
+    + SKIP_HINT
+)
+INCOME_LOST_OPTIONS = (
+    ("TOTAL", "Sí, todos", ""),
+    ("PARCIAL", "Sí, una parte", ""),
+    ("NO", "No", ""),
+)
+
+# Se pregunta por antes del terremoto: si el único que aportaba perdió el trabajo, hoy no aporta nadie.
+ASK_EARNERS = (
+    "*Antes del terremoto*, ¿cuántas personas aportaban dinero para los gastos del hogar?" + SKIP_HINT
+)
+EARNERS_NONE = "NADIE"
+EARNERS_ONE = "UNA"
+EARNERS_MORE = "DOS_MAS"
+EARNERS_OPTIONS = (
+    (EARNERS_ONE, "Una persona", ""),
+    (EARNERS_MORE, "Dos o más", ""),
+    (EARNERS_NONE, "Nadie", ""),
+)
+
+ASK_SISBEN = (
+    "¿En qué *grupo del Sisbén* está tu hogar? Es la letra de tu clasificación: por ejemplo, *B4* es del grupo B. "
+    "La puedes consultar en sisben.gov.co."
+)
+SISBEN_SECTION = "Sisbén"
+SISBEN_OPTIONS = (
+    ("A", "Grupo A", "Pobreza extrema"),
+    ("B", "Grupo B", "Pobreza moderada"),
+    ("C", "Grupo C", "Vulnerable"),
+    ("D", "Grupo D", "Ni pobre ni vulnerable"),
+    ("NO_TIENE", "No tengo Sisbén", ""),
+    ("NO_SABE", "No sé", ""),
+)
+
 ASK_ESTRATO = "¿De qué *estrato* es la vivienda? Aparece en el recibo de la luz o del agua."
 ESTRATO_SECTION = "Estrato"
 ESTRATO_OPTIONS = (
@@ -221,7 +261,7 @@ ESTRATO_OPTIONS = (
 
 ASK_VULNERABLE = (
     "¿En el hogar hay alguna de estas personas?\n"
-    "• Niñas, niños o adolescentes\n"
+    "• Menores de 14 años\n"
     "• Adultos mayores (60 años o más)\n"
     "• Personas con discapacidad\n"
     "• Mujeres embarazadas o lactantes\n"
@@ -232,7 +272,7 @@ ASK_VULNERABLE = (
 )
 ASK_VULNERABLE_DETAIL = (
     "¿Cuáles? Responde con los números separados por coma (ejemplo: *1,3*):\n"
-    "1. Niñas, niños o adolescentes\n"
+    "1. Menores de 14 años\n"
     "2. Adultos mayores\n"
     "3. Personas con discapacidad\n"
     "4. Mujeres embarazadas o lactantes\n"
@@ -267,6 +307,20 @@ TENURE_OPTIONS = (
     ("POSEEDOR", "Poseedor(a)", "Vivo allí sin escritura"),
     ("FAMILIAR", "Vivienda familiar", "Prestada por un familiar o conocido"),
     ("OTRO", "Otro", "Otra situación"),
+)
+
+ASK_HOME_INSURANCE = (
+    "¿La vivienda tiene *crédito hipotecario* o algún *seguro*? Si tienes varios, elige el primero que aplique."
+)
+HOME_INSURANCE_SECTION = "Seguro"
+HOME_INSURANCE_NOT_ASKED = {"ARRENDATARIO", "FAMILIAR"}  # el seguro lo tendría el dueño de la vivienda
+HOME_INSURANCE_NOT_APPLICABLE = "NO_APLICA"
+HOME_INSURANCE_OPTIONS = (
+    ("HIPOTECA", "Crédito o leasing", "El banco exige un seguro de terremoto"),
+    ("HOGAR", "Seguro de hogar", "Uno que pagas aparte"),
+    ("COPROPIEDAD", "Solo el del edificio", "El de las zonas comunes, con la administración"),
+    ("NO", "Ninguno", ""),
+    ("NO_SABE", "No sé", ""),
 )
 
 # --- Negocio (pyme) ----------------------------------------------------------------------
@@ -352,6 +406,14 @@ ASK_BIZ_JOBS_AT_RISK = (
     "Escribe el número (cuéntate a ti si aplica)."
 )
 INVALID_JOBS = "Escribe solo un número, por ejemplo *3*, o toca *Ninguna*."
+
+BIZ_ONLY_INCOME_NOT_ASKED = {"51_200", "MAS_200"}  # ids de BIZ_EMPLOYEES_OPTIONS
+
+
+def ask_biz_only_income(role: str | None) -> str:
+    whose = "de tu hogar" if role in BIZ_OWNER_ROLES else "del hogar de su dueño"
+    return f"¿El negocio es el *único ingreso* {whose}?" + SKIP_HINT
+
 
 ASK_BIZ_REGISTRY = (
     "¿El negocio tiene *Registro Mercantil* en la Cámara de Comercio, y está *renovado* este año?"
@@ -470,6 +532,7 @@ BIZ_ROLE_OPTIONS = (
 )
 # Quienes conocen las obligaciones y finanzas del negocio: solo ellos ven ese bloque.
 BIZ_DECISION_ROLES = {"DUENO", "REP_LEGAL", "SOCIO", "GERENTE", "DIRECTIVO", "CONTADOR"}
+BIZ_OWNER_ROLES = {"DUENO", "SOCIO"}  # el negocio sostiene su propio hogar
 # Quien reporta es el representante legal: no se piden sus datos aparte.
 BIZ_LEGAL_REP_ROLES = {"DUENO", "REP_LEGAL"}
 
@@ -616,8 +679,7 @@ ASK_ID_METHOD = "¿Tienes tu cédula *a mano* para tomarle una foto?"
 
 ASK_CEDULA = (
     "Envía una *foto clara del frente de tu cédula*.\n"
-    "Consejos: buena luz, sin reflejos y que se vea completa.\n\n"
-    "_En el stand puedes usar la cédula de muestra._"
+    "Consejos: buena luz, sin reflejos y que se vea completa."
 )
 CEDULA_REUSED = "Usaremos los datos de identificación que ya registraste."
 READING_CEDULA = "Recibimos la foto. Estamos leyendo tu cédula…"
@@ -654,7 +716,7 @@ ASK_SELFIE_CONSENT = (
     "Como no enviaste foto de tu documento, puedes enviarnos una selfie para que el equipo que visite "
     "la vivienda pueda reconocerte.\n\n"
     "La foto del rostro es un *dato sensible (biométrico)*: no es obligatoria y tu reporte sigue igual "
-    "si respondes No. Solo la ve el equipo de GeoAid y se elimina al terminar el evento.\n\n"
+    "si respondes No. Solo la ve el equipo de GeoAid y puedes pedir que la eliminemos cuando quieras.\n\n"
     "¿Autorizas el uso de una foto de tu rostro?"
 )
 ASK_SELFIE = (
@@ -786,6 +848,6 @@ HELP = (
     f"• Emergencias: *{EMERGENCY_LINE}*"
 )
 CANCELLED = "Listo, descartamos el reporte que estabas llenando."
-DEMO_RESET = "Demo reiniciada. Este celular quedó listo para el siguiente visitante."
+DEMO_RESET = "Demo reiniciada. Este celular quedó como nuevo para otra prueba."
 INVALID = "No entendí tu respuesta."
 GENERIC_ERROR = "Tuvimos un problema procesando tu mensaje. Inténtalo de nuevo en unos minutos."

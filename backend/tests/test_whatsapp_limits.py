@@ -1,4 +1,4 @@
-"""Meta rechaza los mensajes interactivos que superan estos límites; aquí se detecta antes de la demo."""
+"""Meta rechaza los mensajes interactivos que superan estos límites; aquí se detecta antes de desplegar."""
 
 import pytest
 

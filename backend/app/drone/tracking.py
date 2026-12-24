@@ -5,7 +5,7 @@ segundos. Entre un cuadro clave y otro, el movimiento de la cámara se estima co
 y una homografía de un cuadro al siguiente) y los recuadros se mueven con la imagen. Cada cuadro del
 video usa el cuadro clave más cercano de su misma escena.
 
-Todo se procesa antes de mostrarlo (no en vivo): en la expo se proyecta el video resultante, que se ve
+Todo se procesa antes de mostrarlo (no en vivo): se proyecta el video resultante, que se ve
 igual, y no depende del internet del lugar.
 
 Necesita OpenCV:  .venv\\Scripts\\pip install -r requirements-dron.txt

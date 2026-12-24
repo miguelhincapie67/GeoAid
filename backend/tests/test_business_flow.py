@@ -65,6 +65,8 @@ async def business_block(
     await chat.reply(sm.BIZ_AGE_PREFIX + "5_10")
     await chat.reply(sm.BIZ_EMPLOYEES_PREFIX + employees)
     await chat.text("3")  # empleos en riesgo
+    if employees not in content.BIZ_ONLY_INCOME_NOT_ASKED:
+        await chat.reply(sm.BTN_YES)  # único ingreso del hogar
     await chat.reply(sm.BIZ_TENURE_PREFIX + tenure)
     await chat.reply(sm.BTN_YES)  # vende por WhatsApp o redes
     if role in content.BIZ_DECISION_ROLES:
@@ -144,7 +146,9 @@ async def test_reporte_de_negocio_completo_como_dueno(chat, session_factory):
     assert "Hace cuánto" in bodies(await chat.reply(sm.BIZ_SECTOR_PREFIX + "COMERCIO"))
     assert "trabajan" in bodies(await chat.reply(sm.BIZ_AGE_PREFIX + "5_10"))
     assert "no pueden trabajar" in bodies(await chat.reply(sm.BIZ_EMPLOYEES_PREFIX + "2_5"))
-    assert "*local* del negocio" in bodies(await chat.text("3 personas"))
+    replies = await chat.text("3 personas")
+    assert isinstance(replies[-1], Buttons) and "*único ingreso* de tu hogar" in replies[-1].body
+    assert "*local* del negocio" in bodies(await chat.reply(sm.BTN_YES))
     assert "WhatsApp, redes" in bodies(await chat.reply(sm.BIZ_TENURE_PREFIX + "PROPIO"))
 
     # Obligaciones y finanzas: el dueño sí las ve, con el aviso de confianza
@@ -194,6 +198,7 @@ async def test_reporte_de_negocio_completo_como_dueno(chat, session_factory):
     assert (b.premises, b.in_home, b.operating_status) == ("PUNTO_VENTA_BODEGA", False, "CERRADO_TEMPORAL")
     assert (b.structural_damage, b.reopening_estimate) == ("GRAVE", "1_3_MESES")
     assert (b.sector, b.age_range, b.employees_range, b.jobs_at_risk) == ("COMERCIO", "5_10", "2_5", 3)
+    assert b.only_income == "SI"
     assert (b.tenure, b.digital_sales) == ("PROPIO", True)
     assert (b.registry_status, b.legal_form, b.nit) == ("SIN_RENOVAR", "SOCIEDAD", "9001234567")
     assert (b.rut_status, b.einvoice_status, b.social_security_status) == ("AL_DIA", "PENDIENTE", "NO_SABE")
@@ -222,6 +227,7 @@ async def test_negocio_respondido_todo_escrito(chat, session_factory):
         "Panadería La Espiga", "gerente o administrador", "taller o planta", "no",
         "1",  # funciona con normalidad: no se pregunta la reapertura
         "sin daños visibles", "no", "agua y luz", "restaurante o alimentos", "1", "solo yo", "ninguna",
+        "no sé",  # único ingreso del hogar del dueño
         "arrendado", "no",
         "no sé",  # registro: sin registro claro no se pide tipo de persona ni NIT
         "si", "no estoy obligado",  # RUT y facturación; solo yo: sin seguridad social
@@ -236,6 +242,7 @@ async def test_negocio_respondido_todo_escrito(chat, session_factory):
     assert (b.reporter_role, b.reporter_is_legal_rep) == ("GERENTE", False)
     assert (b.premises, b.operating_status, b.reopening_estimate) == ("TALLER_PLANTA", "NORMAL", None)
     assert (b.structural_damage, b.sector, b.employees_range, b.jobs_at_risk) == ("SIN_DANO", "ALIMENTOS", "1", 0)
+    assert b.only_income == "NO_SABE"
     assert (b.registry_status, b.legal_form, b.nit) == ("NO_SABE", None, None)
     assert (b.rut_status, b.einvoice_status, b.social_security_status) == ("AL_DIA", "NO_APLICA", None)
     assert (b.ica_status, b.predial_status) == ("AL_DIA", None)
@@ -277,7 +284,7 @@ async def test_representante_invalido_se_repite(chat, session_factory):
     await chat.text("Taller El Tornillo")
     await chat.reply(sm.BIZ_ROLE_PREFIX + "FAMILIAR")
     await chat.reply(sm.BIZ_PREMISES_PREFIX + "TALLER_PLANTA")
-    for _ in range(15):  # vivienda, funcionamiento, daño, heridos, servicios ... liderazgo, pérdidas, seguro, necesidades
+    for _ in range(16):  # vivienda, funcionamiento, daño, heridos, servicios ... liderazgo, pérdidas, seguro, necesidades
         await chat.text("saltar")
     assert state_of(session_factory, chat) == State.WAITING_BIZ_REP_NAME
     assert "nombres y apellidos" in bodies(await chat.text("Rosa"))
@@ -292,6 +299,24 @@ async def test_solo_yo_no_pregunta_seguridad_social_y_arrendado_no_pregunta_pred
     [(_, b)] = business_of(session_factory, chat.phone)
     assert b.social_security_status is None and b.predial_status is None
     assert b.ica_status == "AL_DIA" and b.rut_status == "AL_DIA"
+    assert state_of(session_factory, chat) == State.WAITING_DOC_TYPE
+
+
+async def test_unico_ingreso_se_pregunta_por_el_hogar_del_dueno(chat, session_factory):
+    await start_business(chat)
+    await business_block(chat, role="EMPLEADO", needs="1")
+    sent = bodies([m for _, m in chat.client.sent])
+    assert "*único ingreso* del hogar de su dueño" in sent and "*único ingreso* de tu hogar" not in sent
+    [(_, b)] = business_of(session_factory, chat.phone)
+    assert b.only_income == "SI"
+
+
+async def test_unico_ingreso_no_se_pregunta_a_empresas_medianas_o_grandes(chat, session_factory):
+    await start_business(chat)
+    await business_block(chat, employees="51_200", needs="1")
+    assert "único ingreso" not in bodies([m for _, m in chat.client.sent])
+    [(report, b)] = business_of(session_factory, chat.phone)
+    assert b.only_income is None and report.skipped_questions is None
     assert state_of(session_factory, chat) == State.WAITING_DOC_TYPE
 
 
@@ -330,14 +355,14 @@ async def test_saltar_preguntas_del_negocio(chat, session_factory):
     await chat.reply(sm.BIZ_PREMISES_PREFIX + "BODEGA")
     for _ in range(4):  # en vivienda, funcionamiento, daño, heridos
         await chat.reply(sm.BTN_SKIP)
-    for _ in range(19):  # servicios ... necesidades (reapertura, tipo de persona, NIT, predial, valor y la más urgente no aplican)
+    for _ in range(20):  # servicios ... necesidades (reapertura, tipo de persona, NIT, predial, valor y la más urgente no aplican)
         await chat.text("saltar")
     assert state_of(session_factory, chat) == State.WAITING_DOC_TYPE
 
     [(report, b)] = business_of(session_factory, chat.phone)
     assert report.skipped_questions == (
         "negocio_en_vivienda,funcionamiento,dano_local,heridos,servicios,sector,antiguedad,trabajadores,"
-        "empleos_en_riesgo,tenencia_local,ventas_digitales,registro_mercantil,rut,facturacion_electronica,"
+        "empleos_en_riesgo,unico_ingreso,tenencia_local,ventas_digitales,registro_mercantil,rut,facturacion_electronica,"
         "seguridad_social,ica,ventas_mensuales,deudas,cuenta_apoyos,liderazgo,perdidas,seguro,necesidades_negocio"
     )
     assert b.name == "Ferretería Central" and b.reporter_is_legal_rep is True and b.needs is None
@@ -358,6 +383,8 @@ async def test_entradas_invalidas_en_negocio(chat, session_factory):
     await chat.reply(sm.BIZ_EMPLOYEES_PREFIX + "11_50")
     assert "solo un número" in bodies(await chat.text("muchos"))
     await chat.text("12")
+    assert "No entendí" in bodies(await chat.text("a veces"))  # único ingreso
+    await chat.reply(sm.BTN_NO)
     await chat.reply(sm.BIZ_TENURE_PREFIX + "PROPIO")
     await chat.reply(sm.BTN_NO)
     await chat.reply(sm.BIZ_REGISTRY_PREFIX + "RENOVADO")
@@ -387,7 +414,7 @@ async def test_necesidad_mas_urgente_debe_ser_una_de_las_marcadas(chat, session_
     await chat.text("Tienda Dos")
     await chat.reply(sm.BIZ_ROLE_PREFIX + "OTRO")
     await chat.reply(sm.BIZ_PREMISES_PREFIX + "OFICINA")
-    for _ in range(14):  # de "en vivienda" hasta el seguro
+    for _ in range(15):  # de "en vivienda" hasta el seguro
         await chat.text("saltar")
     await chat.text("4,5")
     assert "No entendí" in bodies(await chat.reply(sm.BIZ_TOP_NEED_PREFIX + "CREDITO"))  # no la marcó

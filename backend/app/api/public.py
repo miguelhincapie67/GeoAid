@@ -2,9 +2,10 @@
 
 Nunca exponer aquí: nombre, documento, teléfono, dirección, fotos (cédula, selfie, daños), alertas,
 código de seguimiento (es la llave del ciudadano), ni datos sensibles o socioeconómicos individuales
-(pertenencia étnica, estrato, grupos vulnerables detallados).
+(pertenencia étnica, estrato, Sisbén, ingresos, seguro, grupos vulnerables detallados).
+Tampoco la prioridad: el nivel, el puntaje y su explicación solo los ve la entidad (app/priority).
 De los negocios tampoco: nombre, NIT, representante legal, rol de quien reporta, ventas, valor de las
-pérdidas, liderazgo, obligaciones (RUT, ICA...), deudas ni cuenta. De esos solo se publican totales.
+pérdidas, liderazgo, único ingreso, obligaciones (RUT, ICA...), deudas ni cuenta. De esos solo se publican totales.
 """
 
 from app import content

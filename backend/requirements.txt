@@ -7,3 +7,4 @@ sqlalchemy>=2.0.36,<2.1
 alembic>=1.14,<2
 anthropic>=2.8,<3
 pillow>=11,<14
+openpyxl>=3.1,<4

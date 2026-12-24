@@ -40,6 +40,7 @@ from app.db.models import (
     User,
     VulnerableGroup,
 )
+from app.priority import store as priority
 from app.services import alerts, codes, media_service, ocr_service, vision_service
 from app.services.ocr_service import IdData
 from app.services.vision_service import DamageAssessment
@@ -82,7 +83,11 @@ HOUSEHOLD_PREFIX = "household:"
 HABITABILITY_PREFIX = "habit:"
 SERVICES_PREFIX = "services:"
 URGENT_NEED_PREFIX = "need:"
+INCOME_LOST_PREFIX = "income:"
+EARNERS_PREFIX = "earners:"
 ESTRATO_PREFIX = "estrato:"
+SISBEN_PREFIX = "sisben:"
+HOME_INSURANCE_PREFIX = "homeinsurance:"
 ETHNICITY_PREFIX = "ethnic:"
 DOC_TYPE_PREFIX = "doc:"
 BIZ_PREMISES_PREFIX = "premises:"
@@ -131,6 +136,12 @@ BUSINESS_WORDS = {"negocio", "mi negocio", "empresa", "pyme", "local", "tienda",
 NEW_BUSINESS_WORDS = {"negocio", "otro negocio", "reportar negocio", "reportar un negocio", "empresa", "pyme"}
 HOME_FROM_BUSINESS_WORDS = {"mi vivienda", "reportar mi vivienda"}
 UNKNOWN_WORDS = {"no se", "nose", "no sabe", "3"}
+WITHOUT_WORDS = {"no", "no tengo", "no tenemos", "no tiene", "ninguno", "ninguna"}
+EARNERS_WORDS = (
+    dict.fromkeys(("nadie", "ninguna", "ninguno", "cero"), content.EARNERS_NONE)
+    | dict.fromkeys(("una", "uno", "yo", "solo yo"), content.EARNERS_ONE)
+    | dict.fromkeys(("dos", "los dos", "tres", "cuatro", "varias", "todos"), content.EARNERS_MORE)
+)
 UP_TO_DATE_WORDS = YES_WORDS | {"al dia", "si al dia", "esta al dia"}
 PENDING_WORDS = NO_WORDS | {"pendiente", "no pendiente", "atrasado", "no esta al dia"}
 NOT_APPLICABLE_WORDS = {"no estoy obligado", "no obligado", "no aplica", "no me aplica"}
@@ -148,13 +159,17 @@ FLOW_NEXT: dict[str, dict[State, State]] = {
         State.WAITING_HABITABILITY: State.WAITING_INJURED,
         State.WAITING_INJURED: State.WAITING_SERVICES,
         State.WAITING_SERVICES: State.WAITING_URGENT_NEED,
-        State.WAITING_URGENT_NEED: State.WAITING_ESTRATO,
-        State.WAITING_ESTRATO: State.WAITING_HOUSEHOLD,
+        State.WAITING_URGENT_NEED: State.WAITING_INCOME_LOST,
+        State.WAITING_INCOME_LOST: State.WAITING_EARNERS,
+        State.WAITING_EARNERS: State.WAITING_ESTRATO,  # en zona rural se omite
+        State.WAITING_ESTRATO: State.WAITING_SISBEN,
+        State.WAITING_SISBEN: State.WAITING_HOUSEHOLD,
         State.WAITING_HOUSEHOLD: State.WAITING_VULNERABLE,
         State.WAITING_VULNERABLE: State.WAITING_ETHNICITY,
         State.WAITING_VULNERABLE_DETAIL: State.WAITING_ETHNICITY,
         State.WAITING_ETHNICITY: State.WAITING_TENURE,
-        State.WAITING_TENURE: State.WAITING_DOC_TYPE,
+        State.WAITING_TENURE: State.WAITING_HOME_INSURANCE,  # si arrienda o es prestada, se omite
+        State.WAITING_HOME_INSURANCE: State.WAITING_DOC_TYPE,
     },
     BUSINESS: LOCATION_FLOW
     | {
@@ -171,7 +186,9 @@ FLOW_NEXT: dict[str, dict[State, State]] = {
         State.WAITING_BIZ_SECTOR: State.WAITING_BIZ_AGE,
         State.WAITING_BIZ_AGE: State.WAITING_BIZ_EMPLOYEES,
         State.WAITING_BIZ_EMPLOYEES: State.WAITING_BIZ_JOBS_AT_RISK,
-        State.WAITING_BIZ_JOBS_AT_RISK: State.WAITING_BIZ_TENURE,
+        # El único ingreso va antes del bloque de obligaciones: ese bloque promete no compartirse con la alcaldía.
+        State.WAITING_BIZ_JOBS_AT_RISK: State.WAITING_BIZ_ONLY_INCOME,
+        State.WAITING_BIZ_ONLY_INCOME: State.WAITING_BIZ_TENURE,
         State.WAITING_BIZ_TENURE: State.WAITING_BIZ_DIGITAL_SALES,
         State.WAITING_BIZ_DIGITAL_SALES: State.WAITING_BIZ_REGISTRY,
         # Obligaciones y finanzas: solo quien toma decisiones (BIZ_DECISION_STATES)
@@ -221,12 +238,16 @@ SKIPPABLE = {
     State.WAITING_INJURED: "heridos",
     State.WAITING_SERVICES: "servicios",
     State.WAITING_URGENT_NEED: "necesidad_urgente",
+    State.WAITING_INCOME_LOST: "ingresos_perdidos",
+    State.WAITING_EARNERS: "personas_que_aportan",
     State.WAITING_ESTRATO: "estrato",
+    State.WAITING_SISBEN: "sisben",
     State.WAITING_HOUSEHOLD: "personas_hogar",
     State.WAITING_VULNERABLE: "poblacion_vulnerable",
     State.WAITING_VULNERABLE_DETAIL: "poblacion_vulnerable",
     State.WAITING_ETHNICITY: "pertenencia_etnica",
     State.WAITING_TENURE: "tenencia",
+    State.WAITING_HOME_INSURANCE: "seguro_vivienda",
     State.WAITING_BIZ_IN_HOME: "negocio_en_vivienda",
     State.WAITING_BIZ_OPERATING: "funcionamiento",
     State.WAITING_BIZ_STRUCTURAL_DAMAGE: "dano_local",
@@ -235,6 +256,7 @@ SKIPPABLE = {
     State.WAITING_BIZ_AGE: "antiguedad",
     State.WAITING_BIZ_EMPLOYEES: "trabajadores",
     State.WAITING_BIZ_JOBS_AT_RISK: "empleos_en_riesgo",
+    State.WAITING_BIZ_ONLY_INCOME: "unico_ingreso",
     State.WAITING_BIZ_TENURE: "tenencia_local",
     State.WAITING_BIZ_DIGITAL_SALES: "ventas_digitales",
     State.WAITING_BIZ_REGISTRY: "registro_mercantil",
@@ -413,12 +435,16 @@ class Bot:
             State.WAITING_INJURED: self._on_injured,
             State.WAITING_SERVICES: self._on_services,
             State.WAITING_URGENT_NEED: self._on_urgent_need,
+            State.WAITING_INCOME_LOST: self._on_income_lost,
+            State.WAITING_EARNERS: self._on_earners,
             State.WAITING_ESTRATO: self._on_estrato,
+            State.WAITING_SISBEN: self._on_sisben,
             State.WAITING_HOUSEHOLD: self._on_household,
             State.WAITING_VULNERABLE: self._on_vulnerable,
             State.WAITING_VULNERABLE_DETAIL: self._on_vulnerable_detail,
             State.WAITING_ETHNICITY: self._on_ethnicity,
             State.WAITING_TENURE: self._on_tenure,
+            State.WAITING_HOME_INSURANCE: self._on_home_insurance,
             State.WAITING_BIZ_NAME: self._on_biz_name,
             State.WAITING_BIZ_IN_HOME: self._on_biz_in_home,
             State.WAITING_BIZ_JOBS_AT_RISK: self._on_biz_jobs_at_risk,
@@ -426,6 +452,7 @@ class Bot:
             State.WAITING_BIZ_LEADERSHIP: self._on_biz_leadership,
             State.WAITING_BIZ_LOSSES: self._on_biz_losses,
             State.WAITING_BIZ_INSURANCE: self._on_biz_insurance,
+            State.WAITING_BIZ_ONLY_INCOME: self._on_biz_only_income,
             State.WAITING_BIZ_DIGITAL_SALES: self._on_biz_digital_sales,
             State.WAITING_BIZ_DEBTS: self._on_biz_debts,
             State.WAITING_BIZ_NEEDS: self._on_biz_needs,
@@ -510,7 +537,7 @@ class Bot:
         return ctx.user.phone in self._settings.demo_phones
 
     def _display_name(self, ctx: Ctx) -> str | None:
-        # En los celulares del stand el nombre de perfil es el del dueño, no el del visitante.
+        # Los celulares de prueba pasan de mano en mano: el nombre de perfil no es el de quien está probando.
         return None if self._is_demo_phone(ctx) else ctx.user.profile_name
 
     async def _notify_now(self, ctx: Ctx, body: str) -> None:
@@ -574,6 +601,9 @@ class Bot:
             case State.WAITING_ESTRATO if report.zone == content.ZONE_RURAL:
                 report.estrato = "RURAL"  # en zona rural no hay estrato: no se pregunta
                 return True
+            case State.WAITING_HOME_INSURANCE if report.tenure in content.HOME_INSURANCE_NOT_ASKED:
+                report.insurance = content.HOME_INSURANCE_NOT_APPLICABLE
+                return True
             case _ if state in BIZ_DECISION_STATES and (business is None or business.reporter_role not in content.BIZ_DECISION_ROLES):
                 return True  # obligaciones y finanzas: solo las responde quien toma decisiones
             case State.WAITING_BIZ_LEGAL_FORM | State.WAITING_BIZ_NIT:
@@ -584,6 +614,8 @@ class Bot:
                 return business is None or business.tenure != "PROPIO"  # si es arrendado, lo paga el dueño del local
             case State.WAITING_BIZ_REOPENING:
                 return business is None or business.operating_status not in content.BIZ_REOPENING_ASKED_FOR
+            case State.WAITING_BIZ_ONLY_INCOME:  # una empresa mediana o grande no es el sustento de un solo hogar
+                return business is None or business.employees_range in content.BIZ_ONLY_INCOME_NOT_ASKED
             case State.WAITING_BIZ_LOSS_VALUE:
                 return business is None or business.losses in (None, content.NONE_SELECTED)
             case State.WAITING_BIZ_TOP_NEED:
@@ -685,6 +717,11 @@ class Bot:
         return ListMessage(body, content.LIST_BUTTON, section, rows)
 
     @staticmethod
+    def _option_buttons(body: str, prefix: str, options: Options) -> Buttons:
+        """Hasta 3 opciones como botones: se responde con un solo toque, sin abrir la lista."""
+        return Buttons(body, tuple((prefix + value, title) for value, title, _description in options))
+
+    @staticmethod
     def _municipality_page(page: int, business: bool = False) -> ListMessage:
         """Lista de municipios paginada: WhatsApp no admite más de 10 filas por lista."""
         size = content.MUNICIPALITY_PAGE_SIZE
@@ -728,6 +765,9 @@ class Bot:
                 return [Buttons(content.ASK_BIZ_LOSSES, ((BTN_NO, "Nada"), (BTN_SKIP, "Saltar")))]
             case State.WAITING_BIZ_INSURANCE:
                 return [Buttons(content.ASK_BIZ_INSURANCE, ((BTN_YES, "Sí"), (BTN_NO, "No"), (BTN_UNKNOWN, "No sé")))]
+            case State.WAITING_BIZ_ONLY_INCOME:
+                body = content.ask_biz_only_income(biz.reporter_role if biz else None)
+                return [Buttons(body, ((BTN_YES, "Sí"), (BTN_NO, "No"), (BTN_UNKNOWN, "No sé")))]
             case State.WAITING_BIZ_DIGITAL_SALES:
                 return [Buttons(content.ASK_BIZ_DIGITAL_SALES, ((BTN_YES, "Sí"), (BTN_NO, "No"), (BTN_SKIP, "Saltar")))]
             case State.WAITING_BIZ_DEBTS:
@@ -751,8 +791,16 @@ class Bot:
                 return [self._options_list(content.ASK_SERVICES, content.SERVICES_SECTION, SERVICES_PREFIX, content.SERVICES_OPTIONS, skippable=True)]
             case State.WAITING_URGENT_NEED:
                 return [self._options_list(content.ASK_URGENT_NEED, content.URGENT_NEED_SECTION, URGENT_NEED_PREFIX, content.URGENT_NEED_OPTIONS, skippable=True)]
+            case State.WAITING_INCOME_LOST:
+                return [self._option_buttons(content.ASK_INCOME_LOST, INCOME_LOST_PREFIX, content.INCOME_LOST_OPTIONS)]
+            case State.WAITING_EARNERS:
+                return [self._option_buttons(content.ASK_EARNERS, EARNERS_PREFIX, content.EARNERS_OPTIONS)]
             case State.WAITING_ESTRATO:
                 return [self._options_list(content.ASK_ESTRATO, content.ESTRATO_SECTION, ESTRATO_PREFIX, content.ESTRATO_OPTIONS, skippable=True)]
+            case State.WAITING_SISBEN:
+                return [self._options_list(content.ASK_SISBEN, content.SISBEN_SECTION, SISBEN_PREFIX, content.SISBEN_OPTIONS, skippable=True)]
+            case State.WAITING_HOME_INSURANCE:
+                return [self._options_list(content.ASK_HOME_INSURANCE, content.HOME_INSURANCE_SECTION, HOME_INSURANCE_PREFIX, content.HOME_INSURANCE_OPTIONS, skippable=True)]
             case State.WAITING_ETHNICITY:
                 return [self._options_list(content.ASK_ETHNICITY, content.ETHNICITY_SECTION, ETHNICITY_PREFIX, content.ETHNICITY_OPTIONS)]
             case State.WAITING_DOC_TYPE:
@@ -844,7 +892,7 @@ class Bot:
     # ------------------------------------------------------------------ comandos globales
 
     async def _demo_reset(self, ctx: Ctx) -> None:
-        """Deja un celular del stand como nuevo. Los reportes ya enviados se conservan (alimentan el mapa)."""
+        """Deja un celular de prueba como nuevo. Los reportes ya enviados se conservan (alimentan el mapa)."""
         self._discard_draft(ctx)
         user = ctx.user
         user.state = State.START
@@ -983,13 +1031,17 @@ class Bot:
         self._advance(ctx, State.WAITING_MUNICIPALITY, report)
 
     async def _choose_into(
-        self, ctx: Ctx, prefix: str, options: Options, field_name: str, on_business: bool = False
-    ) -> str | None:
-        """Paso genérico de lista: guarda la opción elegida (en el reporte o en su negocio) y avanza."""
+        self, ctx: Ctx, prefix: str, options: Options, field_name: str, on_business: bool = False,
+        written: str | None = None,
+    ) -> str | None:  # fmt: skip
+        """Paso genérico de lista: guarda la opción elegida (en el reporte o en su negocio) y avanza.
+
+        `written`: el id de la opción, si la pregunta ya reconoció la respuesta escrita por su cuenta.
+        """
         report = await self._draft_or_restart(ctx)
         if report is None:
             return None
-        value = ctx.chose(prefix, options)
+        value = written or ctx.chose(prefix, options)
         if value is None:
             self._invalid(ctx, report=report)
             return None
@@ -1051,8 +1103,25 @@ class Bot:
 
     # --- Hogar
 
+    async def _on_income_lost(self, ctx: Ctx) -> None:
+        await self._choose_into(ctx, INCOME_LOST_PREFIX, content.INCOME_LOST_OPTIONS, "income_lost")
+
+    async def _on_earners(self, ctx: Ctx) -> None:
+        """Un número escrito es la cantidad de personas, no la posición del botón."""
+        written = EARNERS_WORDS.get(ctx.norm)
+        numbers = re.findall(r"\d+", ctx.raw_text)
+        if len(numbers) == 1:
+            written = {0: content.EARNERS_NONE, 1: content.EARNERS_ONE}.get(int(numbers[0]), content.EARNERS_MORE)
+        await self._choose_into(ctx, EARNERS_PREFIX, content.EARNERS_OPTIONS, "earners", written=written)
+
     async def _on_estrato(self, ctx: Ctx) -> None:
         await self._choose_into(ctx, ESTRATO_PREFIX, content.ESTRATO_OPTIONS, "estrato")
+
+    async def _on_sisben(self, ctx: Ctx) -> None:
+        """También acepta la clasificación completa escrita: "B4" es el grupo B."""
+        group = re.fullmatch(r"(?:sisben )?(?:grupo )?([a-d]) ?(?:\d{1,2})?", ctx.norm)
+        written = group.group(1).upper() if group else ("NO_TIENE" if ctx.norm in WITHOUT_WORDS else None)
+        await self._choose_into(ctx, SISBEN_PREFIX, content.SISBEN_OPTIONS, "sisben", written=written)
 
     async def _on_ethnicity(self, ctx: Ctx) -> None:
         await self._choose_into(ctx, ETHNICITY_PREFIX, content.ETHNICITY_OPTIONS, "ethnicity")
@@ -1118,6 +1187,10 @@ class Bot:
 
     async def _on_tenure(self, ctx: Ctx) -> None:
         await self._choose_into(ctx, TENURE_PREFIX, content.TENURE_OPTIONS, "tenure")
+
+    async def _on_home_insurance(self, ctx: Ctx) -> None:
+        written = "NO" if ctx.norm in WITHOUT_WORDS else None
+        await self._choose_into(ctx, HOME_INSURANCE_PREFIX, content.HOME_INSURANCE_OPTIONS, "insurance", written=written)
 
     # --- Negocio
 
@@ -1201,7 +1274,14 @@ class Bot:
     async def _on_biz_losses(self, ctx: Ctx) -> None:
         await self._multi_into(ctx, LOSS_OPTIONS, "losses")
 
+    async def _on_biz_only_income(self, ctx: Ctx) -> None:
+        await self._yes_no_unknown_into(ctx, "only_income")
+
     async def _on_biz_insurance(self, ctx: Ctx) -> None:
+        await self._yes_no_unknown_into(ctx, "insurance")
+
+    async def _yes_no_unknown_into(self, ctx: Ctx, field_name: str) -> None:
+        """Pregunta del negocio con los botones Sí / No / No sé."""
         report = await self._draft_or_restart(ctx)
         if report is None:
             return
@@ -1214,8 +1294,8 @@ class Bot:
         else:
             self._invalid(ctx, report=report)
             return
-        self._business(report).insurance = value
-        self._advance(ctx, State.WAITING_BIZ_INSURANCE, report)
+        setattr(self._business(report), field_name, value)
+        self._advance(ctx, State(ctx.user.state), report)
 
     async def _on_biz_digital_sales(self, ctx: Ctx) -> None:
         report = await self._draft_or_restart(ctx)
@@ -1518,6 +1598,10 @@ class Bot:
         report.submitted_at = datetime.now(UTC)
         ctx.db.flush()
         alerts.evaluate_on_submit(ctx.db, report)
+        try:
+            priority.save(report)  # privada: ni se publica ni se le dice al ciudadano
+        except Exception:
+            logger.exception("No se pudo calcular la prioridad del reporte %s", report.id)
 
         # El ciudadano ve el nivel estimado con sus advertencias de seguridad, antes del código.
         ctx.out.append(Text(content.damage_result(report.damage_level)))

@@ -9,7 +9,11 @@ Backend en FastAPI que recibe por WhatsApp (Meta Cloud API) los reportes de **vi
    - **Urbana:** dirección y barrio, y municipio de una lista de 13 en dos páginas (o "Otro municipio").
    - **Rural:** vereda, corregimiento o finca, y el pueblo más cercano escrito. No se pregunta el estrato.
 3. **Situación de emergencia:** ¿pueden habitar la casa?, heridos (con aviso de la línea 123), agua y luz, y necesidad más urgente.
-4. **Hogar:** estrato, número de personas, población vulnerable (8 grupos), pertenencia étnica (opcional) y tenencia.
+4. **Hogar:**
+   - si perdió ingresos por el terremoto y cuántas personas aportaban dinero antes;
+   - estrato y grupo del Sisbén;
+   - número de personas, población vulnerable (8 grupos) y pertenencia étnica (opcional);
+   - tenencia, y si hay crédito hipotecario o seguro.
 5. **Identidad:** tipo de documento. Con cédula, foto + OCR, o el número escrito si no la tiene a mano. Si no envió foto del documento, se ofrece una **selfie opcional** con autorización aparte por ser un dato biométrico.
 6. **Fotos del daño** (de 1 a 3).
 
@@ -19,7 +23,7 @@ Backend en FastAPI que recibe por WhatsApp (Meta Cloud API) los reportes de **vi
 2. **El local:** daño en la estructura (sin daño, menor, grave o colapso). Si el daño es grave, el bot pide no entrar al local. Si el negocio funciona parcialmente o está cerrado temporalmente, también pregunta en cuánto tiempo podrá volver a funcionar normal.
 3. **La empresa:**
    - sector económico, antigüedad y número de trabajadores (con eso se calcula si es micro, pequeña o mediana);
-   - cuántos no pueden trabajar ahora;
+   - cuántos no pueden trabajar ahora y si es el único ingreso del hogar de su dueño;
    - tenencia del local y si vende por WhatsApp, redes o domicilios.
 4. **Obligaciones y finanzas.** Solo para dueño, representante, socio, gerente, directivo o contador. Empieza con un aviso: estos datos no se comparten con la DIAN ni con la alcaldía. Pregunta por:
    - el Registro Mercantil y su renovación;
@@ -41,9 +45,11 @@ Las preguntas opcionales se pueden **saltar** con la opción "Saltar" o escribie
 - en negocios, el nombre, la relación de quien reporta y el tipo de local;
 - la identidad ni las fotos.
 
-Las preguntas que no aplican se omiten sin quedar como saltadas. Por ejemplo: el estrato en zona rural, el bloque de obligaciones si reporta un empleado, el NIT de un negocio no registrado, el predial de un local arrendado y el valor de las pérdidas si no perdió nada.
+Las preguntas que no aplican se omiten sin quedar como saltadas. Por ejemplo:
+- en viviendas, el estrato en zona rural y el seguro si es arrendada o prestada;
+- en negocios, el bloque de obligaciones si reporta un empleado, el único ingreso en empresas medianas o grandes, el NIT de un negocio no registrado, el predial de un local arrendado y el valor de las pérdidas si no perdió nada.
 
-Al terminar, entrega un código de seguimiento de 8 caracteres. Cada reporte queda **pendiente de revisión humana**, con alertas automáticas que no bloquean nada. Los datos anonimizados se publican para el mapa de la web del equipo.
+Al terminar, entrega un código de seguimiento de 8 caracteres. Cada reporte queda **pendiente de revisión humana**, con alertas automáticas que no bloquean nada y una **prioridad sugerida** que solo ve la entidad (ver "Priorización de ayudas"). Los datos anonimizados se publican para el mapa de la web del equipo.
 
 ## Demo local (costo 0)
 
@@ -62,7 +68,7 @@ Todos los comandos se ejecutan dentro de `backend/`.
 **Comandos especiales en el chat:**
 - `cancelar`: descarta el reporte en curso.
 - `ayuda`: muestra las opciones de ayuda.
-- `reiniciar demo`: solo funciona desde los números en `DEMO_PHONES`. Deja el celular como nuevo para el siguiente visitante y conserva los reportes ya enviados.
+- `reiniciar demo`: solo funciona desde los números en `DEMO_PHONES`. Deja el celular como nuevo para otra prueba y conserva los reportes ya enviados.
 
 ## Configuración en Meta (gratis)
 
@@ -78,9 +84,9 @@ Para registrar el webhook: WhatsApp → Configuración → Webhook. La URL es `h
 
 ## Para el equipo web: reportes en vivo
 
-Ambos endpoints son de solo lectura y no requieren autenticación. **No** incluyen datos personales ni sensibles: nombre, documento, teléfono, dirección, fotos, código de seguimiento, pertenencia étnica, estrato ni el detalle de los grupos vulnerables.
+Ambos endpoints son de solo lectura y no requieren autenticación. **No** incluyen datos personales ni sensibles: nombre, documento, teléfono, dirección, fotos, código de seguimiento, pertenencia étnica, estrato, Sisbén, ingresos, seguro ni el detalle de los grupos vulnerables. Tampoco la prioridad del reporte.
 
-De cada negocio tampoco publican el nombre, el NIT, el representante legal, el rol de quien reporta, las ventas, el valor de las pérdidas, el liderazgo, las obligaciones, las deudas ni la cuenta. De esos datos solo se publican totales en `/stats`.
+De cada negocio tampoco publican el nombre, el NIT, el representante legal, el rol de quien reporta, las ventas, el valor de las pérdidas, el liderazgo, si es el único ingreso, las obligaciones, las deudas ni la cuenta. De esos datos solo se publican totales en `/stats`.
 
 `GET /api/v1/reports/public?limit=500` devuelve los reportes enviados, del más reciente al más antiguo:
 
@@ -179,6 +185,7 @@ Todo queda **solo en el computador donde corre el bot**. Nada se sube a git. La 
 |---|---|
 | Respuestas del ciudadano, reportes y alertas | `backend/geoaid.db` (SQLite). Se puede abrir con *DB Browser for SQLite* |
 | Fotos de cédula, selfies y daños | `backend/data/media/<teléfono>/<id del reporte>/` |
+| Excel de prioridades | `backend/data/priorizacion/` |
 | Registros del servidor | `backend/logs/` |
 
 Las tablas principales son:
@@ -191,9 +198,10 @@ Las tablas principales son:
   - `RIESGO_ESTRUCTURAL`: daño grave y el negocio sigue funcionando;
   - `PRESTAMO_INFORMAL`: tiene deudas con un gota a gota;
   - `OBLIGACIONES_PENDIENTES`: detalla cuáles no están al día;
+- `priority_assessments`: la prioridad sugerida de cada reporte. Si cambia, se agrega otra fila y la anterior queda como historial;
 - `processed_messages`: para descartar mensajes duplicados.
 
-Antes del evento conviene copiar `geoaid.db` y `data/` como respaldo. **Después del evento hay que borrarlos**, como promete el texto de autorización.
+Son datos personales: conviene tener un respaldo de `geoaid.db` y `data/`, y **borrar los reportes de prueba antes de recibir reportes reales**. En Railway se vacía el volumen desde su configuración (*Wipe Volume*) y se reinicia el servicio: al arrancar, el bot crea la base de nuevo.
 
 **Con ngrok gratis**, cada `fetch` debe incluir el encabezado `ngrok-skip-browser-warning: true`; si no, ngrok devuelve su página de advertencia en vez del JSON. Consultar cada 5 a 10 segundos. CORS ya permite `https://geo-aid-coral.vercel.app` y `localhost:3000`.
 
@@ -217,8 +225,10 @@ const res = await fetch(`${BOT_URL}/api/v1/reports/public`, {
 | `app/services/ocr_service.py` | OCR de cédula. **Simulado**: lo reemplaza el equipo de OCR |
 | `app/services/vision_service.py` | Semáforo de daño con Claude (ver "Semáforo de daño") |
 | `app/services/alerts.py` | Reglas de alertas para el revisor |
+| `app/priority/` | Matriz de priorización y Excel para la entidad (ver "Priorización de ayudas") |
 | `app/drone/` | Módulo del dron: cuadros del video + GPS del `.SRT` → semáforo → mapa (ver "Módulo del dron") |
 | `data/media/` | Fotos guardadas. **Privada**: no se publica y no se sube a git |
+| `data/priorizacion/` | Excel de prioridades. **Privada**: no se sube a git |
 | `data/vuelos/` | Resultados del módulo del dron. **Privada**: no se sube a git |
 
 **Integrar el OCR real:** reemplaza el cuerpo de `extract_id_data` manteniendo su firma; el contrato está documentado en el archivo. El bot ejecuta como máximo 2 análisis a la vez y le avisa al ciudadano mientras espera.
@@ -232,7 +242,7 @@ Al recibir las fotos del daño, `analyze_building_damage` se las envía a Claude
 
 Lo que vio el modelo ("grieta diagonal en muro de carga", etc.) queda en los logs del bot.
 
-Es una clasificación **preliminar para priorizar visitas**: el reporte sigue pendiente de revisión humana y el bot **no** le dice el color al ciudadano. Queda sin clasificar si las fotos no muestran la edificación, si la confianza es menor que 0,4, si la API falla o si no hay `ANTHROPIC_API_KEY` en el `.env`.
+Es una clasificación **preliminar para priorizar visitas**: el reporte sigue pendiente de revisión humana. El bot le muestra al ciudadano el color estimado con advertencias de seguridad (`DAMAGE_RESULT` en `app/content.py`). Queda sin clasificar si las fotos no muestran la edificación, si la confianza es menor que 0,4, si la API falla o si no hay `ANTHROPIC_API_KEY` en el `.env`.
 
 Para configurarlo, crea una clave en [platform.claude.com](https://platform.claude.com), cárgale créditos y ponla en `ANTHROPIC_API_KEY`. El modelo se cambia con `VISION_MODEL`.
 
@@ -241,6 +251,27 @@ Para probar con fotos sueltas, sin WhatsApp:
 ```powershell
 .\.venv\Scripts\python -m app.services.vision_service foto1.jpg foto2.jpg
 ```
+
+## Priorización de ayudas
+
+Al enviar un reporte, el bot lo evalúa con **reglas fijas, sin IA**, y guarda el resultado con un párrafo que explica por qué. Es una **propuesta**: la entidad debe aprobar los niveles y los puntos, y una persona decide cada caso. La prioridad no se publica ni se le dice al ciudadano.
+
+1. **El nivel** sale de lo que le pasó al hogar o al negocio: 1 Inmediata, 2 Mínimo vital, 3 Corto plazo, 4 Mediano plazo o 5 Largo plazo. La matriz está en `HOME_RULES` y `BUSINESS_RULES` (`app/priority/rules.py`). Se lee de arriba hacia abajo y decide la primera regla que se cumple.
+2. **El puntaje**, de 0 a 100, ordena dentro del nivel. El Sisbén y el estrato solo cuentan aquí: nunca cambian el nivel.
+3. **Si falta una respuesta que podría subir el nivel**, el caso no recibe puesto y pasa a "Por llamar". Los grupos prioritarios son la excepción: son datos sensibles y opcionales, así que saltarlos no saca a nadie de la fila.
+
+**Sacar el Excel** (desde `backend`):
+
+```powershell
+.\.venv\Scripts\python -m app.priority
+```
+
+Queda en `data/priorizacion/`, con cuatro hojas: Viviendas, Negocios, Por llamar y Reglas. Cada caso trae su puesto, el párrafo, las respuestas y espacio para la decisión de la entidad. En Railway se corre `python -m app.priority` en la consola del servicio y el archivo queda en `/data/priorizacion/`.
+
+- **Es confidencial:** tiene cédulas, teléfonos y datos sensibles. No se publica ni se sube a git (`*.xlsx` está en el `.gitignore`).
+- **De los negocios** no usa ni muestra nada del bloque "Obligaciones y finanzas", porque el bot promete no compartirlo con la alcaldía.
+- **Para cambiar una regla o un puntaje:** editar `rules.py`, subir `RULES_VERSION` y correr las pruebas. Al sacar otra vez el Excel se guarda la evaluación nueva sin borrar la anterior.
+- **Falta:** una pantalla para corregir una respuesta después de llamar (por ahora se anota en el Excel) y confirmar las condiciones de la Resolución 897 de 2026 con el texto oficial.
 
 ## Módulo del dron (MVP)
 
@@ -271,7 +302,7 @@ El `.SRT` se busca solo junto al video, con el mismo nombre. Se pueden pasar `--
 
 - **Costo:** cerca de 1 centavo de dólar por cuadro con Sonnet 5.5. Por eso hay un tope de 40 cuadros por video (`--max-cuadros`).
 - **Lo que dice el mapa es preliminar.** Verde significa "sin daño visible desde el aire", nunca "habitable": el interior no se ve desde arriba.
-- **Privacidad:** los cuadros pueden mostrar personas y placas. No se publican y se borran después de la demo.
+- **Privacidad:** los cuadros pueden mostrar personas y placas. No se publican. Hay que borrarlos cuando ya no se necesiten.
 - **Vuelos:** con el dron registrado ante la Aerocivil y respetando las distancias del RAC 100.
 
 ### Recuadros por edificación en el video
@@ -287,7 +318,7 @@ Devuelve el mismo video del dron con un recuadro de color sobre cada edificació
 ```
 
 - **Costo:** cerca de 2 centavos de dólar por cuadro clave, con un tope de 30 por video (`--max-cuadros`). Los recuadros quedan en `cajas.json`: volver a dibujar el mismo video es gratis (`--de-nuevo` le pregunta otra vez a Claude).
-- **No es en vivo:** el video se procesa después del vuelo. En la expo se proyecta el resultado, que no depende del internet del lugar.
+- **No es en vivo:** el video se procesa después del vuelo. Se proyecta el resultado, que no depende del internet del lugar.
 - **Es aproximado:** los recuadros y los niveles son una estimación para priorizar, igual que el semáforo.
 - **El color no contradice el texto:** un hallazgo grave obliga a un nivel mínimo, con los criterios del semáforo de WhatsApp (por ejemplo, "caída de techo" siempre queda en ROJO y "grietas", al menos en AMARILLO).
 - **Si el texto no cabe**, se acorta: primero el hallazgo más grave y "+N más", luego una sola línea, luego solo el nivel.
@@ -303,7 +334,7 @@ alembic upgrade head
 
 ## Pasar a la versión paga (sin tocar el código)
 
-**Número real con QR** (cada visitante usa su propio celular; los mensajes de la demo siguen saliendo en 0 COP):
+**Número real con QR** (cada ciudadano usa su propio celular):
 1. Conseguir un número sin WhatsApp activo (una línea sin uso, un fijo o una SIM prepago).
 2. En WhatsApp Manager: Agregar número → verificar → nombre visible "GeoAid" (Meta lo revisa en horas o días) → agregar un método de pago.
 3. Cambiar en `.env` solo `WHATSAPP_PHONE_NUMBER_ID` (y el token, si cambia).

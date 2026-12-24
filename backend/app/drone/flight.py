@@ -1,6 +1,6 @@
 """Procesa un vuelo del dron: saca cuadros del video, les pone el GPS del .SRT y los clasifica con el semáforo.
 
-También acepta fotos sueltas (por ejemplo, imágenes públicas de dron de un sismo real para mostrar en el stand):
+También acepta fotos sueltas (por ejemplo, imágenes públicas de dron de un sismo real):
 si la foto trae GPS en el EXIF se ubica en el mapa; si no, aparece solo en la galería con su crédito.
 """
 
